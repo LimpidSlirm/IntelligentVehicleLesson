@@ -1,35 +1,35 @@
 /*********************************************************************************************************************
-* RT1064DVL6A Opensourec Library 即（RT1064DVL6A 开源库）是一个基于官�?SDK 接口的第三方开源库
+* RT1064DVL6A Opensourec Library 鍗筹紙RT1064DVL6A 寮€婧愬簱锛夋槸涓€涓熀浜庡畼鏂?SDK 鎺ュ彛鐨勭涓夋柟寮€婧愬簱
 * Copyright (c) 2022 SEEKFREE 逐飞科技
 * 
 * 本文件是 RT1064DVL6A 开源库的一部分
 * 
-* RT1064DVL6A 开源库 是免费软�?
-* 您可以根据自由软件基金会发布�?GPL（GNU General Public License，即 GNU通用公共许可证）的条�?
-* �?GPL 的第3版（�?GPL3.0）或（您选择的）任何后来的版本，重新发布�?或修改它
+* RT1064DVL6A 寮€婧愬簱 鏄厤璐硅蒋浠?
+* 鎮ㄥ彲浠ユ牴鎹嚜鐢辫蒋浠跺熀閲戜細鍙戝竷鐨?GPL锛圙NU General Public License锛屽嵆 GNU閫氱敤鍏叡璁稿彲璇侊級鐨勬潯娆?
+* 鍗?GPL 鐨勭3鐗堬紙鍗?GPL3.0锛夋垨锛堟偍閫夋嫨鐨勶級浠讳綍鍚庢潵鐨勭増鏈紝閲嶆柊鍙戝竷鍜?鎴栦慨鏀瑰畠
 * 
 * 本开源库的发布是希望它能发挥作用，但并未对其作任何的保证
 * 甚至没有隐含的适销性或适合特定用途的保证
-* 更多细节请参�?GPL
+* 鏇村缁嗚妭璇峰弬瑙?GPL
 * 
-* 您应该在收到本开源库的同时收到一�?GPL 的副�?
+* 鎮ㄥ簲璇ュ湪鏀跺埌鏈紑婧愬簱鐨勫悓鏃舵敹鍒颁竴浠?GPL 鐨勫壇鏈?
 * 如果没有，请参阅<https://www.gnu.org/licenses/>
 * 
-* 额外注明�?
-* 本开源库使用 GPL3.0 开源许可证协议 以上许可申明为译文版�?
-* 许可申明英文版在 libraries/doc 文件夹下�?GPL3_permission_statement.txt 文件�?
-* 许可证副本在 libraries 文件夹下 即该文件夹下�?LICENSE 文件
-* 欢迎各位使用并传播本程序 但修改内容时必须保留逐飞科技的版权声明（即本声明�?
+* 棰濆娉ㄦ槑锛?
+* 鏈紑婧愬簱浣跨敤 GPL3.0 寮€婧愯鍙瘉鍗忚 浠ヤ笂璁稿彲鐢虫槑涓鸿瘧鏂囩増鏈?
+* 璁稿彲鐢虫槑鑻辨枃鐗堝湪 libraries/doc 鏂囦欢澶逛笅鐨?GPL3_permission_statement.txt 鏂囦欢涓?
+* 璁稿彲璇佸壇鏈湪 libraries 鏂囦欢澶逛笅 鍗宠鏂囦欢澶逛笅鐨?LICENSE 鏂囦欢
+* 娆㈣繋鍚勪綅浣跨敤骞朵紶鎾湰绋嬪簭 浣嗕慨鏀瑰唴瀹规椂蹇呴』淇濈暀閫愰绉戞妧鐨勭増鏉冨０鏄庯紙鍗虫湰澹版槑锛?
 * 
 * 文件名称          seekfree_assistant
 * 公司名称          成都逐飞科技有限公司
 * 版本信息          查看 libraries/doc 文件夹内 version 文件 版本说明
-* 开发环�?         ADS v1.9.4
+* 寮€鍙戠幆澧?         ADS v1.9.4
 * 适用平台          TC264D
 * 店铺链接          https://seekfree.taobao.com/
 * 
 * 修改记录
-* 日期             作�?            备注
+* 鏃ユ湡             浣滆€?            澶囨敞
 * 2024-1-11        SeekFree         first version
 ********************************************************************************************************************/
 
@@ -58,7 +58,7 @@ typedef enum
 #define SEEKFREE_ASSISTANT_SEND_HEAD                ( 0xAA  )                   // 单片机往上位机发送的帧头
 #define SEEKFREE_ASSISTANT_RECEIVE_HEAD             ( 0x55  )                   // 上位机往单片机发送的帧头
 
-// 数据发送函数指针绑�?
+// 鏁版嵁鍙戦€佸嚱鏁版寚閽堢粦瀹?
 extern uint32 seekfree_assistant_transfer (const uint8 *buff, uint32 length);
 seekfree_assistant_transfer_callback_function seekfree_assistant_transfer_callback = seekfree_assistant_transfer;
 
@@ -82,10 +82,10 @@ static fifo_struct  seekfree_assistant_debug_param_fifo =
 #endif
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手求和函数
+// 鍑芥暟绠€浠?    閫愰鍔╂墜姹傚拰鍑芥暟
 // 参数说明     *buffer                 需要校验的数据地址
 // 参数说明     length                  校验长度
-// 返回参数     uint8                   和�?
+// 杩斿洖鍙傛暟     uint8                   鍜屽€?
 // 使用示例
 //-------------------------------------------------------------------------------------------------------------------
 static uint8 seekfree_assistant_sum (void *buffer, uint32 length)
@@ -102,13 +102,13 @@ static uint8 seekfree_assistant_sum (void *buffer, uint32 length)
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 CCD 图像 配置
-// 参数说明     *ccd_obj                CCD 数据结构�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 CCD 鍥惧儚 閰嶇疆
+// 鍙傛暟璇存槑     *ccd_obj                CCD 鏁版嵁缁撴瀯浣?
 // 参数说明     data_type               数据类型 详见 seekfree_assistant_data_type_enum
 // 参数说明     channel_index           CCD 通道
 // 参数说明     channel_color           通道要使用的颜色
 // 参数说明     data_lenght             CCD 数据长度
-// 参数说明     *data_buffer            CCD 数据缓冲�?
+// 鍙傛暟璇存槑     *data_buffer            CCD 鏁版嵁缂撳啿鍖?
 // 返回参数     void
 // 使用示例     seekfree_assistant_ccd_config(ccd_obj, data_type, channel_index, channel_color, data_lenght, data_buffer);
 //-------------------------------------------------------------------------------------------------------------------
@@ -137,7 +137,7 @@ void seekfree_assistant_ccd_config (
     }
 
     #if (SEEKFREE_ASSISTANT_STC_DATA_ENABLE)
-    // 如果�?STC 那么大小端反一�?
+    // 濡傛灉鏄?STC 閭ｄ箞澶у皬绔弽涓€涓?
     ccd_obj->config.data_lenght_buffer[0]   = (uint8)((data_lenght      >> 8) & 0x00FF);
     ccd_obj->config.data_lenght_buffer[1]   = (uint8)((data_lenght      >> 0) & 0x00FF);
     ccd_obj->config.channel_color_buffer[0] = (uint8)((channel_color    >> 8) & 0x00FF);
@@ -155,20 +155,20 @@ void seekfree_assistant_ccd_config (
 
     if(     SEEKFREE_ASSISTANT_STC_DATA_ENABLE
         &&  SEEKFREE_ASSISTANT_DATA_TYPE_UINT16 == data_type)
-    {   // 如果�?uint16 类型数据 且是 STC 单片�?那么数据类型修改�?0x02
+    {   // 濡傛灉鏄?uint16 绫诲瀷鏁版嵁 涓旀槸 STC 鍗曠墖鏈?閭ｄ箞鏁版嵁绫诲瀷淇敼涓?0x02
         ccd_obj->config.data_type           = data_type + 1;
     }
     else
-    {   // 否则的话就正�?uint8 数据或�?uint16 数据
+    {   // 鍚﹀垯鐨勮瘽灏辨甯?uint8 鏁版嵁鎴栬€?uint16 鏁版嵁
         ccd_obj->config.data_type           = data_type;
     }
 
-    // 记录实际数据字节�?如果�?uint16 则需要翻倍数据长�?
+    // 璁板綍瀹為檯鏁版嵁瀛楄妭鏁?濡傛灉鏄?uint16 鍒欓渶瑕佺炕鍊嶆暟鎹暱搴?
     ccd_obj->buffer_byte_size               = data_lenght * ((data_type) ? (2) : (1));
-    // 然后记录对应数据缓冲�?
+    // 鐒跺悗璁板綍瀵瑰簲鏁版嵁缂撳啿鍖?
     ccd_obj->data_buffer                    = data_buffer;
 
-    // 和校验计�?
+    // 鍜屾牎楠岃绠?
     ccd_obj->config.check_sum  = SEEKFREE_ASSISTANT_SEND_HEAD;
     ccd_obj->config.check_sum += seekfree_assistant_sum(
         &(ccd_obj->config.cmd),
@@ -176,8 +176,8 @@ void seekfree_assistant_ccd_config (
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 CCD 图像 发送函�?
-// 参数说明     *ccd_obj                CCD 数据结构�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 CCD 鍥惧儚 鍙戦€佸嚱鏁?
+// 鍙傛暟璇存槑     *ccd_obj                CCD 鏁版嵁缁撴瀯浣?
 // 返回参数     void
 // 使用示例     seekfree_assistant_ccd_send(ccd_obj);
 //-------------------------------------------------------------------------------------------------------------------
@@ -192,12 +192,12 @@ void seekfree_assistant_ccd_send (seekfree_assistant_ccd_struct *ccd_obj)
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 CAMERA 图像 配置
-// 参数说明     *camera_obj             CAMERA 数据结构�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 CAMERA 鍥惧儚 閰嶇疆
+// 鍙傛暟璇存槑     *camera_obj             CAMERA 鏁版嵁缁撴瀯浣?
 // 参数说明     camera_type             CAMERA 类型 详见 seekfree_assistant_camera_type_enum
 // 参数说明     image_width             CAMERA 图像宽度
 // 参数说明     image_height            CAMERA 图像高度
-// 参数说明     *data_buffer            CAMERA 图像缓冲�?
+// 鍙傛暟璇存槑     *data_buffer            CAMERA 鍥惧儚缂撳啿鍖?
 // 返回参数     void
 // 使用示例     seekfree_assistant_camera_config(camera_obj, camera_type, image_width, image_height, data_buffer);
 //-------------------------------------------------------------------------------------------------------------------
@@ -216,7 +216,7 @@ void seekfree_assistant_camera_config (
     camera_obj->config.camera_type              = camera_type;
 
     #if (SEEKFREE_ASSISTANT_STC_DATA_ENABLE)
-    // 如果�?STC 那么大小端反一�?
+    // 濡傛灉鏄?STC 閭ｄ箞澶у皬绔弽涓€涓?
     camera_obj->config.image_width_buffer[0]    = (uint8)((image_width  >> 8) & 0x00FF);
     camera_obj->config.image_width_buffer[1]    = (uint8)((image_width  >> 0) & 0x00FF);
     camera_obj->config.image_height_buffer[0]   = (uint8)((image_height >> 8) & 0x00FF);
@@ -239,7 +239,7 @@ void seekfree_assistant_camera_config (
         camera_obj->config.data_type            = (NULL == data_buffer) ? (0x00) : (0x01);
     }
 
-    // 如果�?RGB565 图像 那么数据字节数翻�?
+    // 濡傛灉鏄?RGB565 鍥惧儚 閭ｄ箞鏁版嵁瀛楄妭鏁扮炕鍊?
     camera_obj->buffer_byte_size                = 
             image_width * image_height
         *   ((SEEKFREE_ASSISTANT_CAMERA_TYPE_RGB565 == camera_type) ? (2) : (1));
@@ -249,7 +249,7 @@ void seekfree_assistant_camera_config (
         :   (camera_obj->buffer_byte_size);
     camera_obj->data_buffer                     = data_buffer;
 
-    // 和校验计�?
+    // 鍜屾牎楠岃绠?
     camera_obj->config.check_sum  = SEEKFREE_ASSISTANT_SEND_HEAD;
     camera_obj->config.check_sum += seekfree_assistant_sum(
         &(camera_obj->config.cmd),
@@ -257,8 +257,8 @@ void seekfree_assistant_camera_config (
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 CAMERA 图像 发送函�?
-// 参数说明     *camera_obj             CAMERA 数据结构�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 CAMERA 鍥惧儚 鍙戦€佸嚱鏁?
+// 鍙傛暟璇存槑     *camera_obj             CAMERA 鏁版嵁缁撴瀯浣?
 // 返回参数     void
 // 使用示例     seekfree_assistant_camera_send(camera_obj);
 //-------------------------------------------------------------------------------------------------------------------
@@ -276,12 +276,12 @@ void seekfree_assistant_camera_send (seekfree_assistant_camera_struct *camera_ob
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 CAMERA 边线 配置
-// 参数说明     *camera_boundary_obj    CAMERA 边线 数据结构�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 CAMERA 杈圭嚎 閰嶇疆
+// 鍙傛暟璇存槑     *camera_boundary_obj    CAMERA 杈圭嚎 鏁版嵁缁撴瀯浣?
 // 参数说明     data_type               数据类型 详见 seekfree_assistant_data_type_enum
 // 参数说明     color                   要使用的颜色
 // 参数说明     boundary_lenght         CAMERA 边线 长度
-// 参数说明     *data_buffer            CAMERA 边线 图像缓冲�?
+// 鍙傛暟璇存槑     *data_buffer            CAMERA 杈圭嚎 鍥惧儚缂撳啿鍖?
 // 返回参数     void
 // 使用示例     seekfree_assistant_camera_boundary_config(camera_boundary_obj, data_type, color, boundary_lenght, data_buffer);
 //-------------------------------------------------------------------------------------------------------------------
@@ -301,16 +301,16 @@ void seekfree_assistant_camera_boundary_config (
 
     if(     SEEKFREE_ASSISTANT_STC_DATA_ENABLE
         &&  SEEKFREE_ASSISTANT_DATA_TYPE_UINT16 == data_type)
-    {   // 如果�?uint16 类型数据 且是 STC 单片�?那么数据类型修改�?0x02
+    {   // 濡傛灉鏄?uint16 绫诲瀷鏁版嵁 涓旀槸 STC 鍗曠墖鏈?閭ｄ箞鏁版嵁绫诲瀷淇敼涓?0x02
         camera_boundary_obj->config.data_type       = data_type + 1;
     }
     else
-    {   // 否则的话就正�?uint8 数据或�?uint16 数据
+    {   // 鍚﹀垯鐨勮瘽灏辨甯?uint8 鏁版嵁鎴栬€?uint16 鏁版嵁
         camera_boundary_obj->config.data_type       = data_type;
     }
 
     #if (SEEKFREE_ASSISTANT_STC_DATA_ENABLE)
-    // 如果�?STC 那么大小端反一�?
+    // 濡傛灉鏄?STC 閭ｄ箞澶у皬绔弽涓€涓?
     camera_boundary_obj->config.boundary_lenght_buffer[0]   = (uint8)((boundary_lenght  >> 8) & 0x00FF);
     camera_boundary_obj->config.boundary_lenght_buffer[1]   = (uint8)((boundary_lenght  >> 0) & 0x00FF);
     camera_boundary_obj->config.color_buffer[0]             = (uint8)((color            >> 8) & 0x00FF);
@@ -327,7 +327,7 @@ void seekfree_assistant_camera_boundary_config (
         *   ((SEEKFREE_ASSISTANT_DATA_TYPE_UINT8 == data_type) ? (1) : (2));
     camera_boundary_obj->data_buffer        = data_buffer;
 
-    // 和校验计�?
+    // 鍜屾牎楠岃绠?
     camera_boundary_obj->config.check_sum  = SEEKFREE_ASSISTANT_SEND_HEAD;
     camera_boundary_obj->config.check_sum += seekfree_assistant_sum(
         &(camera_boundary_obj->config.cmd),
@@ -335,8 +335,8 @@ void seekfree_assistant_camera_boundary_config (
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 CAMERA 边线 发送函�?
-// 参数说明     *camera_boundary_obj    CAMERA 边线 数据结构�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 CAMERA 杈圭嚎 鍙戦€佸嚱鏁?
+// 鍙傛暟璇存槑     *camera_boundary_obj    CAMERA 杈圭嚎 鏁版嵁缁撴瀯浣?
 // 返回参数     void
 // 使用示例     seekfree_assistant_camera_boundary_send(camera_boundary_obj);
 //-------------------------------------------------------------------------------------------------------------------
@@ -351,9 +351,9 @@ void seekfree_assistant_camera_boundary_send (seekfree_assistant_camera_boundary
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 CAMERA 矩形框线 发送函�?
-// 参数说明     x                       X 轴坐�?
-// 参数说明     y                       Y 轴坐�?缓冲
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 CAMERA 鐭╁舰妗嗙嚎 鍙戦€佸嚱鏁?
+// 鍙傛暟璇存槑     x                       X 杞村潗鏍?
+// 鍙傛暟璇存槑     y                       Y 杞村潗鏍?缂撳啿
 // 参数说明     width                   矩形宽度
 // 参数说明     height                  矩形高度
 // 参数说明     color                   矩形颜色
@@ -368,7 +368,7 @@ void seekfree_assistant_camera_rectangular_send (uint16 x, uint16 y, uint16 widt
     camera_rectangular_obj.cmd      = SEEKFREE_ASSISTANT_SEND_CAMERA_RECTANGULAR_CMD;
 
     #if (SEEKFREE_ASSISTANT_STC_DATA_ENABLE)
-    // 如果�?STC 那么大小端反一�?
+    // 濡傛灉鏄?STC 閭ｄ箞澶у皬绔弽涓€涓?
     camera_rectangular_obj.x_axis_buffer[0]     = (uint8)((x        >> 8) & 0x00FF);
     camera_rectangular_obj.x_axis_buffer[1]     = (uint8)((x        >> 0) & 0x00FF);
     camera_rectangular_obj.y_axis_buffer[0]     = (uint8)((y        >> 8) & 0x00FF);
@@ -392,7 +392,7 @@ void seekfree_assistant_camera_rectangular_send (uint16 x, uint16 y, uint16 widt
     camera_rectangular_obj.color_buffer[1]      = (uint8)((color    >> 8) & 0x00FF);
     #endif
 
-    // 和校验计�?
+    // 鍜屾牎楠岃绠?
     camera_rectangular_obj.check_sum            = SEEKFREE_ASSISTANT_SEND_HEAD;
     camera_rectangular_obj.check_sum           += seekfree_assistant_sum(
         &(camera_rectangular_obj.cmd),
@@ -404,9 +404,9 @@ void seekfree_assistant_camera_rectangular_send (uint16 x, uint16 y, uint16 widt
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 虚拟示波�?配置
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 铏氭嫙绀烘尝鍣?閰嶇疆
 // 参数说明     *oscilloscope_obj       示波器数据结构体
-// 参数说明     channel_max             最大通道数量 范围�?[1, SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX] 超过范围会缩限到这个范围
+// 鍙傛暟璇存槑     channel_max             鏈€澶ч€氶亾鏁伴噺 鑼冨洿鏄?[1, SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX] 瓒呰繃鑼冨洿浼氱缉闄愬埌杩欎釜鑼冨洿
 // 返回参数     void
 // 使用示例     seekfree_assistant_oscilloscope_config(oscilloscope_obj, SEEKFREE_ASSISTANT_OSCILLOSCOPE_MAX);
 //-------------------------------------------------------------------------------------------------------------------
@@ -431,14 +431,14 @@ void seekfree_assistant_oscilloscope_config (
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 虚拟示波�?发送函�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 铏氭嫙绀烘尝鍣?鍙戦€佸嚱鏁?
 // 参数说明     *seekfree_assistant_oscilloscope  示波器数据结构体
 // 返回参数     void
 // 使用示例     seekfree_assistant_oscilloscope_send(&seekfree_assistant_oscilloscope_data);
 //-------------------------------------------------------------------------------------------------------------------
 void seekfree_assistant_oscilloscope_send (seekfree_assistant_oscilloscope_struct *oscilloscope_obj)
 {
-    // 和校验计�?
+    // 鍜屾牎楠岃绠?
     oscilloscope_obj->config.check_sum  = SEEKFREE_ASSISTANT_SEND_HEAD;
     oscilloscope_obj->config.check_sum += seekfree_assistant_sum(
         &(oscilloscope_obj->config.cmd),
@@ -457,7 +457,7 @@ void seekfree_assistant_oscilloscope_send (seekfree_assistant_oscilloscope_struc
 
 #if (SEEKFREE_ASSISTANT_DEBUG_PARAM_ENABLE)
 //-------------------------------------------------------------------------------------------------------------------
-// 函数简�?    逐飞助手 虚拟示波�?发送函�?
+// 鍑芥暟绠€浠?    閫愰鍔╂墜 铏氭嫙绀烘尝鍣?鍙戦€佸嚱鏁?
 // 参数说明     *debug_param_obj        示波器数据结构体
 // 返回参数     void
 // 使用示例     seekfree_assistant_oscilloscope_send(&seekfree_assistant_oscilloscope_data);
@@ -468,16 +468,16 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
 
     seekfree_assistant_debug_param_cmd_struct debug_param_cmd_obj;              // 新建一个数据包
     uint8   *debug_param_cmd_pointer = (uint8 *)&debug_param_cmd_obj;           // 用一个指针指向数据包方便操作
-    uint8   temp_sum = 0xFF;                                                    // 校验和临时变�?
-    uint32  read_length = 0;                                                    // 读取长度用临时变�?
+    uint8   temp_sum = 0xFF;                                                    // 鏍￠獙鍜屼复鏃跺彉閲?
+    uint32  read_length = 0;                                                    // 璇诲彇闀垮害鐢ㄤ复鏃跺彉閲?
 
     // 尝试读取一个数据包
-    // 如果不是自定义的传输方式则从接收回调中读取数�?
+    // 濡傛灉涓嶆槸鑷畾涔夌殑浼犺緭鏂瑰紡鍒欎粠鎺ユ敹鍥炶皟涓鍙栨暟鎹?
     read_length = seekfree_assistant_receive_callback(
         debug_param_cmd_pointer,
         sizeof(seekfree_assistant_debug_param_cmd_struct));
     if(read_length)
-    {   // 如果有数�?将读取到的数据写入FIFO
+    {   // 濡傛灉鏈夋暟鎹?灏嗚鍙栧埌鐨勬暟鎹啓鍏IFO
         fifo_write_buffer(
             &seekfree_assistant_debug_param_fifo,
             debug_param_cmd_pointer,
@@ -486,7 +486,7 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
 
     while(  sizeof(seekfree_assistant_debug_param_cmd_struct)
         <=  fifo_used(&seekfree_assistant_debug_param_fifo))
-    {   // 如果 FIFO 中数据量大于一个数据包 那么就进行解�?
+    {   // 濡傛灉 FIFO 涓暟鎹噺澶т簬涓€涓暟鎹寘 閭ｄ箞灏辫繘琛岃В鏋?
         // 直接读一个数据包长度
         read_length = sizeof(seekfree_assistant_debug_param_cmd_struct);
         fifo_read_buffer(
@@ -497,14 +497,14 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
 
         if(     SEEKFREE_ASSISTANT_RECEIVE_HEAD == debug_param_cmd_pointer[0]
             &&  SEEKFREE_ASSISTANT_RECEIVE_DEBUG_PARAM_CMD == debug_param_cmd_pointer[2])
-        {   // 直接匹配上帧�?并且功能字也匹配
-            temp_sum = debug_param_cmd_obj.check_sum;                           // 读取数据包的校验�?
-            debug_param_cmd_obj.check_sum = 0;                                  // 清空包内校验和�?方便计算整包校验�?
+        {   // 鐩存帴鍖归厤涓婂抚澶?骞朵笖鍔熻兘瀛椾篃鍖归厤
+            temp_sum = debug_param_cmd_obj.check_sum;                           // 璇诲彇鏁版嵁鍖呯殑鏍￠獙鍜?
+            debug_param_cmd_obj.check_sum = 0;                                  // 娓呯┖鍖呭唴鏍￠獙鍜屽€?鏂逛究璁＄畻鏁村寘鏍￠獙鍜?
             if( temp_sum ==  seekfree_assistant_sum(debug_param_cmd_pointer, sizeof(seekfree_assistant_debug_param_cmd_struct)))
-            {   // 和校验成功保存数�?
+            {   // 鍜屾牎楠屾垚鍔熶繚瀛樻暟鎹?
                 debug_param_obj->data[debug_param_cmd_obj.channel_index - 1] = debug_param_cmd_obj.dat.data_float;
                 #if (SEEKFREE_ASSISTANT_STC_DATA_ENABLE)
-                // 如果�?STC 那么大小端反一�?
+                // 濡傛灉鏄?STC 閭ｄ箞澶у皬绔弽涓€涓?
                 debug_param_obj->dat.data_buffer[0] ^= debug_param_obj->dat.data_buffer[3];
                 debug_param_obj->dat.data_buffer[3] ^= debug_param_obj->dat.data_buffer[0];
                 debug_param_obj->dat.data_buffer[0] ^= debug_param_obj->dat.data_buffer[3];
@@ -516,7 +516,7 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
                 temp_sum = 0x00;
             }
             else
-            {   // 如果校验和匹配错�?置位临时校验和为 0xFF 表示解析错误
+            {   // 濡傛灉鏍￠獙鍜屽尮閰嶉敊璇?缃綅涓存椂鏍￠獙鍜屼负 0xFF 琛ㄧず瑙ｆ瀽閿欒
                 temp_sum = 0xFF;
             }
         }
@@ -526,17 +526,17 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
         }
 
         if(0xFF == temp_sum)
-        {   // 如果跑完一遍包解析后临时校验和�?0xFF 那么就是解析错误 从数据中寻找下一个帧�?
+        {   // 濡傛灉璺戝畬涓€閬嶅寘瑙ｆ瀽鍚庝复鏃舵牎楠屽拰涓?0xFF 閭ｄ箞灏辨槸瑙ｆ瀽閿欒 浠庢暟鎹腑瀵绘壘涓嬩竴涓抚澶?
             for(read_length = 1; sizeof(seekfree_assistant_debug_param_cmd_struct) > read_length; read_length ++)
             {   // 因为读取的一整包 所以最大遍历一整包
                 if(SEEKFREE_ASSISTANT_RECEIVE_HEAD == debug_param_cmd_pointer[read_length])
-                {   // 找到下个帧头就退�?
+                {   // 鎵惧埌涓嬩釜甯уご灏遍€€鍑?
                     break;
                 }
             }
         }
 
-        // 丢弃无需使用的数�?
+        // 涓㈠純鏃犻渶浣跨敤鐨勬暟鎹?
         fifo_read_buffer(
             &seekfree_assistant_debug_param_fifo,
             debug_param_cmd_pointer,
@@ -551,29 +551,29 @@ void seekfree_assistant_debug_param_analysis (seekfree_assistant_debug_param_str
 uint32 seekfree_assistant_transfer (const uint8 *buff, uint32 length)
 {
     
-    // ��ѡ���Զ���ͨѶ��ʽʱ ��Ҫ����������ݷ��͹���
+    // 当选择自定义通讯方式时 需要自行完成数据发送功能
     return length;
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// �������     ������ֽ������ݺ���
-// ����˵��     *buff           ��Ҫ���յ����ݵ�ַ
-// ����˵��     length          Ҫ���յ�������󳤶�
-// ���ز���     uint32          ���յ������ݳ���
-// ʹ��ʾ��
+// 函数简介     逐飞助手接收数据函数
+// 参数说明     *buff           需要接收的数据地址
+// 参数说明     length          要接收的数据最大长度
+// 返回参数     uint32          接收到的数据长度
+// 使用示例
 //-------------------------------------------------------------------------------------------------------------------
 uint32 seekfree_assistant_receive (uint8 *buff, uint32 length)
 {
-    // ��ѡ���Զ���ͨѶ��ʽʱ ��Ҫ����������ݽ��չ���
+    // 当选择自定义通讯方式时 需要自行完成数据接收功能
     return 0;
 }
 
 //-------------------------------------------------------------------------------------------------------------------
-// �������     ������ֽӿ� ��ʼ��
-// ����˵��
-// ���ز���     void
-// ʹ��ʾ��     seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI); ʹ�ø���WIFI SPIģ����������շ�
-// ��ע         ��Ҫ���е����豸�ĳ�ʼ��������ʹ������ת���ڽ������ݵ��շ�������Ҫ���е�������ת���ڵĳ�ʼ����Ȼ���ٵ���seekfree_assistant_interface_init���������ֵĽӿڳ�ʼ��
+// 函数简介     逐飞助手接口 初始化
+// 参数说明
+// 返回参数     void
+// 使用示例     seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI); 使用高速WIFI SPI模块进行数据收发
+// 备注         需要自行调用设备的初始化，例如使用无线转串口进行数据的收发，则需要自行调用无线转串口的初始化，然后再调用seekfree_assistant_interface_init完成逐飞助手的接口初始化
 //-------------------------------------------------------------------------------------------------------------------
 void seekfree_assistant_interface_init (seekfree_assistant_transfer_device_enum transfer_device)
 {
@@ -611,7 +611,7 @@ void seekfree_assistant_interface_init (seekfree_assistant_transfer_device_enum 
         
         case SEEKFREE_ASSISTANT_CUSTOM:
         {         
-            // �����Լ������� ����ʵ��seekfree_assistant_transfer��seekfree_assistant_receive������������ݵ��շ�
+            // 根据自己的需求 自行实现seekfree_assistant_transfer与seekfree_assistant_receive函数，完成数据的收发
             
         }break;
     }
