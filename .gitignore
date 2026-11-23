@@ -34,6 +34,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# Local tooling (vision lab is kept outside version control)
+tools/
+
 # Temporary files
 *.tmp
 *.bak

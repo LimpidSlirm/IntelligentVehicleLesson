@@ -6,8 +6,7 @@
 #include "speed.h"
 #include "wifi_spi.h"
 #include "seekfree_assistant.h"
-#include "morphology.h"
-#include "otsu.h"
+#include "vision.h"
 #include "zf_device_mt9v03x.h"
 
 #pragma section all "cpu0_dsram"
@@ -147,6 +146,7 @@ void app_init(void)
     servo_init();
     chassis_init();
 
+    vision_init();
     app_camera_init();
     debug_tft_show(9, "IMG : streaming");
 
@@ -156,18 +156,21 @@ void app_init(void)
 
 void app_task(void)
 {
+    uint32 index;
     key_event_enum event;
 
     if(mt9v03x_finish_flag)
     {
         mt9v03x_finish_flag = 0U;
-        camera_threshold = otsu_calculate_threshold(&mt9v03x_image[0][0],
-                                                    MT9V03X_W,
-                                                    MT9V03X_H);
-        otsu_binarize_image(&mt9v03x_image[0][0], image_copy[0],
-                            MT9V03X_IMAGE_SIZE, camera_threshold);
-        morphology_open_binary(image_copy[0], image_copy[0],
-                               MT9V03X_W, MT9V03X_H);
+        memcpy(vision_gray, mt9v03x_image[0], MT9V03X_IMAGE_SIZE);
+        camera_threshold = vision_otsu_threshold_default();
+        vision_binarize(vision_gray, VISION_W, VISION_H,
+                        camera_threshold, vision_bin);
+        vision_open_3x3(vision_bin, VISION_W, VISION_H);
+        for(index = 0U; index < VISION_PIXELS; index++)
+        {
+            image_copy[0][index] = (vision_bin[index] != 0U) ? 0xFFU : 0x00U;
+        }
         seekfree_assistant_camera_send(&camera_information);
         camera_frame_count++;
     }

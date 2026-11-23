@@ -66,8 +66,7 @@ code/
     pid.c/.h                 PID 算法 / PID algorithm
     key.c/.h                 按键模块 / Key module
     led.c/.h                 LED 模块 / LED module
-    camera.c/.h              摄像头采集与阈值 / Camera capture and threshold
-    otsu.c/.h                Otsu 阈值算法 / Otsu threshold algorithm
+    vision.c/.h              图像算法：Otsu/二值化/开运算/边线 / Vision algorithms
     motion.h                 运动接口 / Motion interface
 
 user/
@@ -75,6 +74,11 @@ user/
     cpu1_main.c/.h           CPU1 入口 / CPU1 entry
     isr.c/.h                 中断服务 / Interrupt service routines
     isr_config.h             中断配置 / Interrupt configuration
+
+tools/vision_lab/            图像算法验证台（本地工具，不入库）/ Vision algorithm lab (local only)
+    vision/vision.c/.h       算法真源，改算法只改这里 / Algorithm source of truth
+    sync_to_firmware.py      单向同步到 code/ / One-way sync into code/
+    img/                     示例图库 / Sample image set
 
 build_headless.bat           无界面编译 / Headless build
 flash.bat                    编译并烧录 / Build and flash
@@ -160,56 +164,60 @@ Increase the target speed gradually and observe whether the measured speed follo
 
 The controller should start smoothly, track speed changes, avoid continuous acceleration at steady state, keep both wheel directions consistent, and stop when the target is cleared.
 
-### 5. 摄像头图像与 Otsu 阈值试跑 | Camera Image and Otsu Trial
+### 5. 摄像头图像与图像算法流水线 | Camera Image and Vision Pipeline
 
-当前固件用于调试摄像头，不驱动电机。屏幕改为横屏（160×128），摄像头 188×120 灰度图缩放到 160×102 全屏显示，不叠加任何文字。
+固件用于调试摄像头与图像算法，不驱动电机。上电后连接 WiFi，通过 TCP 把画面发给逐飞助手（SeekFree Assistant）显示；屏幕只显示调试状态，不显示图像。
 
-The current firmware is for camera debugging and does not drive the motors. The display is switched to landscape (160×128), and the 188x120 gray frame is scaled to 160x102 with no text overlay.
+The firmware is for camera and vision debugging and does not drive the motors. After power-up it joins WiFi and streams frames to SeekFree Assistant over TCP; the TFT only shows debug status.
+
+每帧处理顺序：
 
 ```text
-KEY4  灰度图 / 二值图 切换
-KEY2  立即停止两轮（安全兜底，平时不会有动作）
+mt9v03x_image --memcpy--> vision_gray
+              --vision_otsu_threshold_default()--> 阈值
+              --vision_binarize()--> vision_bin（0/1）
+              --vision_open_3x3()--> 去噪
+              --0/1 放大为 0/255--> image_copy --> 上传
 ```
 
-二值化直接复用 Otsu 阈值：库函数 `tft180_show_gray_image()` 的最后参数为 0 输出灰阶，非 0 按该阈值输出黑白。
+```text
+KEY2  立即停止两轮（安全兜底）
+TFT   显示 WiFi / IP / CAM 状态、IMG: streaming，以及每秒刷新的 THR 与 FPS
+```
 
-The binary view reuses the Otsu threshold: `tft180_show_gray_image()` draws grayscale when its last argument is 0 and binarizes with that value otherwise.
+算法本体在 `tools/vision_lab/vision/vision.c`，修改后执行 `python tools/vision_lab/sync_to_firmware.py` 单向同步到 `code/`。`code/` 下的副本不要手改。
 
-串口 115200 8N1，上电输出 `BOOT` 和 `CAM OK` / `CAM ERR`，可发送 `PING`、`STATUS`。
-
-UART0 runs at 115200 8N1 and prints `BOOT` plus `CAM OK` / `CAM ERR`. `PING` and `STATUS` are accepted.
+The algorithms live in `tools/vision_lab/vision/vision.c`. After editing, run `python tools/vision_lab/sync_to_firmware.py` to copy them into `code/`; do not hand-edit the copies there.
 
 预期现象：
 
 | 场景 | 预期 |
 |---|---|
-| 正常出图 | 灰度图有实时噪点，二值图黑白分明、边线连续 |
-| 遮挡镜头 | 二值图接近全黑（阈值趋近 0） |
-| 强光/白纸 | 二值图接近全白（阈值偏高） |
-| 图像横向撕裂 | 整屏刷新耗时约 20 ms，期间新帧写入缓冲区，调试可接受 |
-| 一直 `CAM ERR` | 摄像头未接、供电不足或排线松动 |
+| 正常出图 | 上位机显示去噪后的二值图，黑白分明、边线连续，孤立噪点被开运算清除 |
+| 遮挡镜头 / 强光 | 二值图趋近单一颜色，阈值随之明显变化 |
+| 一直 `CAM FAIL` | 摄像头未接、供电不足或排线松动 |
 
 Expected behavior:
 
 | Scene | Expectation |
 |---|---|
-| Normal capture | Live noise on the gray view, clean black/white edges on the binary view |
-| Lens covered | Binary view nearly all black (threshold near 0) |
-| Bright light or white paper | Binary view nearly all white (threshold high) |
-| Horizontal tearing | Full-screen refresh takes about 20 ms while a new frame is written; acceptable for debugging |
-| Persistent `CAM ERR` | Camera not connected, insufficient power, or a loose cable |
+| Normal capture | Assistant shows a denoised binary frame with clean edges; isolated noise is removed by the opening |
+| Lens covered or bright light | The binary frame tends to a single color and the threshold shifts accordingly |
+| Persistent `CAM FAIL` | Camera not connected, insufficient power, or a loose cable |
 
 已知约束：
 
-1. 屏幕方向必须在 `tft180_init()` 之前用 `tft180_set_dir()` 设定，否则 0x36 (MADCTL) 寄存器仍是旧方向。
+1. 开运算会腐蚀最外一圈，最底一行常常全黑，扫描行不要取 `h-1`。
 2. 画面完全均匀时 Otsu 返回 0，因为没有任何阈值能同时得到两个非空类。
 3. 单一全局阈值无法处理透视造成的不均匀光照，后续需要分区阈值或限定 ROI。
+4. `vision_bin` 存的是 0/1，直接上传会全黑，必须放大成 0/255。
 
 Known constraints:
 
-1. The direction must be set with `tft180_set_dir()` before `tft180_init()`, otherwise the 0x36 (MADCTL) register keeps the old orientation.
+1. The opening erodes the outermost ring, so the bottom row is often all black; do not scan row `h-1`.
 2. A perfectly uniform frame yields 0, because no threshold produces two non-empty classes.
 3. A single global threshold cannot handle illumination gradients caused by perspective; region-wise thresholds or a restricted ROI are needed later.
+4. `vision_bin` holds 0/1 values; uploading it as-is looks all black, so scale it to 0/255.
 
 ## 软件架构 | Software Architecture
 
