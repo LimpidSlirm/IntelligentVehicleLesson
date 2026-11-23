@@ -6,6 +6,8 @@
 #include "speed.h"
 #include "wifi_spi.h"
 #include "seekfree_assistant.h"
+#include "morphology.h"
+#include "otsu.h"
 #include "zf_device_mt9v03x.h"
 
 #pragma section all "cpu0_dsram"
@@ -22,12 +24,13 @@
 #define TFT_DEBUG_LINE_HEIGHT   (10U)
 #define TFT_DEBUG_LINE_CHARS    (21U)
 
-// The frame is copied before sending so a new frame cannot tear the one
-// that is being transmitted.
+// The binarized frame is copied before sending so a new frame cannot
+// tear the one that is being transmitted.
 uint8 image_copy[MT9V03X_H][MT9V03X_W];
 
 static seekfree_assistant_camera_struct camera_information;
 static char tft_debug_text[40];
+static uint8 camera_threshold;
 static volatile uint32 camera_frame_count;
 static volatile uint8 one_second_flag;
 
@@ -158,7 +161,13 @@ void app_task(void)
     if(mt9v03x_finish_flag)
     {
         mt9v03x_finish_flag = 0U;
-        memcpy(image_copy[0], mt9v03x_image[0], MT9V03X_IMAGE_SIZE);
+        camera_threshold = otsu_calculate_threshold(&mt9v03x_image[0][0],
+                                                    MT9V03X_W,
+                                                    MT9V03X_H);
+        otsu_binarize_image(&mt9v03x_image[0][0], image_copy[0],
+                            MT9V03X_IMAGE_SIZE, camera_threshold);
+        morphology_open_binary(image_copy[0], image_copy[0],
+                               MT9V03X_W, MT9V03X_H);
         seekfree_assistant_camera_send(&camera_information);
         camera_frame_count++;
     }
@@ -166,7 +175,7 @@ void app_task(void)
     if(one_second_flag)
     {
         one_second_flag = 0U;
-        sprintf(tft_debug_text, "FPS :%d", (int)camera_frame_count);
+        sprintf(tft_debug_text, "THR :%d FPS:%d", (int)camera_threshold, (int)camera_frame_count);
         debug_tft_show(9, tft_debug_text);
         camera_frame_count = 0U;
     }

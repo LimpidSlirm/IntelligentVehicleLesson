@@ -74,4 +74,20 @@ uint8 otsu_calculate_threshold(const uint8 *image, uint16 width, uint16 height)
     return threshold;
 }
 
+/* Map pixels above the threshold to white, the rest to black. */
+void otsu_binarize_image(const uint8 *image, uint8 *output, uint32 pixel_count, uint8 threshold)
+{
+    uint32 index;
+
+    if((image == 0) || (output == 0))
+    {
+        return;
+    }
+
+    for(index = 0U; index < pixel_count; index++)
+    {
+        output[index] = (image[index] > threshold) ? 0xFFU : 0x00U;
+    }
+}
+
 #pragma section all restore
