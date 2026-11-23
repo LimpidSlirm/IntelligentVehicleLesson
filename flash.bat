@@ -4,7 +4,7 @@ setlocal EnableExtensions
 rem Run from the project directory even when started by double-click.
 cd /d "%~dp0"
 
-set "FLASHER=C:\Infineon\AURIX-Studio-1.10.10\tools\AurixFlasherSoftwareTool_v3.0.4\AURIXFlasher.exe"
+set "FLASHER=D:\Infineon\AURIX-Studio-1.10.10\tools\AurixFlasherSoftwareTool_v3.0.4\AURIXFlasher.exe"
 set "HEX=%CD%\Debug\E01_gpio_demo.hex"
 set "LOG=%CD%\Debug\flash.log"
 set "DEVICE_ID=0"

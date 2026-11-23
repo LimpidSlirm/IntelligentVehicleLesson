@@ -15,7 +15,7 @@
 // by the SeekFree assistant. Re-flash after changing it.
 #define APP_WIFI_SSID       ("Mi9 Pro 5G")
 #define APP_WIFI_PASSWORD   ("20070510")
-#define APP_TARGET_IP       ("192.168.100.8")
+#define APP_TARGET_IP       ("192.168.235.8")
 #define APP_TARGET_PORT     ("9086")
 #define APP_LOCAL_PORT      ("6666")
 
