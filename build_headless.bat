@@ -4,12 +4,24 @@ setlocal EnableExtensions
 rem Run from the project directory even when this file is started by double-click.
 cd /d "%~dp0"
 
+rem Seed the untracked config header on a fresh clone. Existing local copies,
+rem which hold each machine's WiFi settings, are never overwritten.
+if not exist "code\app_config.h" (
+    if exist "code\app_config.example.h" (
+        copy /Y "code\app_config.example.h" "code\app_config.h" >nul
+    )
+)
+
 rem AURIX Studio 1.10.10 is installed on this machine. Override this value if
 rem Studio is installed elsewhere: set AURIX_STUDIO=C:\path\to\AURIX-Studio
 if defined AURIX_STUDIO (
     set "ADS=%AURIX_STUDIO%"
 ) else (
     set "ADS=C:\Infineon\AURIX-Studio-1.10.10"
+)
+rem Fall back to the D: install used by some machines before giving up.
+if not exist "%ADS%\AURIX-studioc.exe" (
+    set "ADS=D:\Infineon\AURIX-Studio-1.10.10"
 )
 set "STUDIO=%ADS%\AURIX-studioc.exe"
 set "STUDIO_INI=%ADS%\AURIX-studio.ini"

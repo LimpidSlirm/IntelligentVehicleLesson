@@ -4,16 +4,36 @@ setlocal EnableExtensions
 rem Run from the project directory even when started by double-click.
 cd /d "%~dp0"
 
-set "FLASHER=D:\Infineon\AURIX-Studio-1.10.10\tools\AurixFlasherSoftwareTool_v3.0.4\AURIXFlasher.exe"
 set "HEX=%CD%\Debug\E01_gpio_demo.hex"
 set "LOG=%CD%\Debug\flash.log"
 set "DEVICE_ID=0"
 
+rem Machine-local overrides (not tracked). Optional; only needed when AURIX
+rem Studio is installed somewhere other than the two probed drives below.
+if exist "%CD%\local_config.bat" call "%CD%\local_config.bat"
+
+rem Resolve AURIXFlasher.exe: local_config.bat, then AURIX_STUDIO, then C:, then D:.
+if not defined FLASHER if defined AURIX_STUDIO (
+    set "FLASHER=%AURIX_STUDIO%\tools\AurixFlasherSoftwareTool_v3.0.4\AURIXFlasher.exe"
+)
+if not defined FLASHER (
+    set "FLASHER=C:\Infineon\AURIX-Studio-1.10.10\tools\AurixFlasherSoftwareTool_v3.0.4\AURIXFlasher.exe"
+)
 if not exist "%FLASHER%" (
-    echo [ERROR] AURIX Flasher was not found:
-    echo         "%FLASHER%"
-    echo.
-    echo Set FLASHER in flash.bat to the actual AURIXFlasher.exe path.
+    set "FLASHER=D:\Infineon\AURIX-Studio-1.10.10\tools\AurixFlasherSoftwareTool_v3.0.4\AURIXFlasher.exe"
+)
+
+rem Seed the untracked config header on a fresh clone so the build cannot fail
+rem on a missing include. Existing copies are never overwritten.
+if not exist "code\app_config.h" (
+    copy /Y "code\app_config.example.h" "code\app_config.h" >nul
+)
+
+if not exist "%FLASHER%" (
+    echo [ERROR] AURIX Flasher was not found.
+    echo         Tried AURIX_STUDIO, then C: and D:.
+    echo         Set AURIX_STUDIO, or create local_config.bat beside this
+    echo         script holding:  set "FLASHER=^<full path^>"
     endlocal
     exit /b 1
 )

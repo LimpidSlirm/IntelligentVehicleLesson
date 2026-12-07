@@ -67,6 +67,8 @@ code/
     key.c/.h                 按键模块 / Key module
     led.c/.h                 LED 模块 / LED module
     vision.c/.h              图像算法：Otsu/二值化/开运算/边线 / Vision algorithms
+    app_config.example.h     本地配置模板 / Local config template
+    app_config.h             本地配置（不入库）/ Local config (untracked)
     motion.h                 运动接口 / Motion interface
 
 user/
@@ -115,6 +117,101 @@ flash.bat
 烧录完成后，应确认编程、校验和 Flash 匹配均成功。第一次上电测试时，建议让驱动轮离地。
 
 After flashing, verify that programming, verification, and Flash matching all succeed. Keep the drive wheels off the ground during the first power-on test.
+
+## 本地配置 | Local Configuration
+
+WiFi 账号、上位机 IP 和工具链路径**因机器而异**，因此不纳入版本控制。每台机器各存一份，`git pull` 不会覆盖。
+
+WiFi credentials, the host IP, and toolchain paths differ per machine, so they are not version controlled. Each machine keeps its own copy and `git pull` never overwrites it.
+
+### 1. 配置文件位置 | Where the files live
+
+| 文件 / File | 内容 / Contents | 是否入库 / Tracked |
+|---|---|---|
+| `code/app_config.example.h` | 默认值模板 / Default template | 是 / Yes |
+| `code/app_config.h` | WiFi 与 IP 实际值 / Real WiFi and IP values | 否 / No |
+| `local_config.bat` | 工具链路径覆盖 / Toolchain path override | 否 / No |
+
+这三个文件都已在 `.gitignore` 中排除实际配置，只保留模板。
+
+The two real config files are gitignored; only the template is tracked.
+
+### 2. 首次使用 | First-time setup
+
+不需要手动创建。`build_headless.bat` 和 `flash.bat` 在启动时会检查 `code/app_config.h`，不存在就从模板复制一份：
+
+You do not need to create it by hand. Both scripts seed `code/app_config.h` from the template when it is missing:
+
+```bat
+if not exist "code\app_config.h" copy /Y "code\app_config.example.h" "code\app_config.h"
+```
+
+已存在的文件**不会**被覆盖，因此本机改过的值不会被脚本冲掉。
+
+An existing copy is never overwritten, so your local values survive.
+
+### 3. 设置 WiFi 与上位机 IP | Setting WiFi and the host IP
+
+打开 `code/app_config.h`，修改四项：
+
+Open `code/app_config.h` and edit:
+
+```c
+#define APP_WIFI_SSID           ("Mi9 Pro 5G")    /* 板子要连的热点名 */
+#define APP_WIFI_PASSWORD       ("20070510")      /* 热点密码 */
+#define APP_TARGET_IP           ("192.168.100.8") /* 运行逐飞助手的电脑 IP */
+#define APP_TARGET_PORT         ("9086")          /* 助手监听的 TCP 端口 */
+#define APP_LOCAL_PORT          ("6666")          /* 模块本地端口 */
+```
+
+`APP_TARGET_IP` 填的是**跑逐飞助手的那台电脑**的地址，不是开发板。查法：
+
+`APP_TARGET_IP` is the address of the **PC running the assistant**, not the board. Find it with:
+
+```bat
+ipconfig
+```
+
+取与开发板同一网段的那块网卡地址。例如电脑通过热点连着手机、地址是 `192.168.235.8`，就填这个值。改完必须重新编译烧录，因为它是编译期常量。
+
+Pick the adapter on the same subnet as the board. It is a compile-time constant, so re-flash after changing it.
+
+### 4. 工具链路径 | Toolchain path
+
+`flash.bat` 和 `build_headless.bat` 按以下顺序查找 AURIX Studio，命中即用：
+
+Both scripts resolve AURIX Studio in this order:
+
+```text
+1. local_config.bat 里的 FLASHER        （最高优先级 / highest priority）
+2. 环境变量 AURIX_STUDIO
+3. C:\Infineon\AURIX-Studio-1.10.10
+4. D:\Infineon\AURIX-Studio-1.10.10
+```
+
+装在别的盘或别的版本时，在仓库根目录新建 `local_config.bat`（不入库）：
+
+If Studio is installed elsewhere, create `local_config.bat` in the repo root (untracked):
+
+```bat
+set "FLASHER=D:\Infineon\AURIX-Studio-1.10.10\tools\AurixFlasherSoftwareTool_v3.0.4\AURIXFlasher.exe"
+```
+
+如果只是换了安装盘，通常不用这一步——第 3、4 条已经覆盖 C: 和 D: 两种常见情况。
+
+Changing the install drive alone usually needs no override; steps 3 and 4 already cover C: and D:.
+
+### 5. 检查当前生效的配置 | Checking what is in effect
+
+```bat
+git check-ignore -v code/app_config.h    确认它被忽略 / confirm it is ignored
+type code\app_config.h                   查看本机实际值 / show local values
+git status --short                       不应出现 app_config.h / must not list it
+```
+
+`git status` 里出现 `code/app_config.h` 或 `local_config.bat` 说明 `.gitignore` 规则被改坏了，检查后再提交。
+
+If either file shows up in `git status`, the ignore rules are broken — fix them before committing.
 
 ## 基本测试 | Basic Tests
 

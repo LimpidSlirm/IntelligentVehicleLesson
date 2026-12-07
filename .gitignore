@@ -43,3 +43,7 @@ tools/
 *.swp
 Thumbs.db
 Desktop.ini
+# Machine-local configuration, never shared: WiFi credentials and target IP
+# live in code/app_config.h, tool paths in local_config.bat.
+code/app_config.h
+local_config.bat

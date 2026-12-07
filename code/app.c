@@ -1,4 +1,5 @@
 #include "app.h"
+#include "app_config.h"
 #include "chassis.h"
 #include "key.h"
 #include "motor.h"
@@ -10,14 +11,6 @@
 #include "zf_device_mt9v03x.h"
 
 #pragma section all "cpu0_dsram"
-
-// Network settings: the IP below is the PC address of the TCP server opened
-// by the SeekFree assistant. Re-flash after changing it.
-#define APP_WIFI_SSID       ("Mi9 Pro 5G")
-#define APP_WIFI_PASSWORD   ("20070510")
-#define APP_TARGET_IP       ("192.168.235.8")
-#define APP_TARGET_PORT     ("9086")
-#define APP_LOCAL_PORT      ("6666")
 
 // 6x8 font: 128 x 160 portrait, 21 characters per line.
 #define TFT_DEBUG_LINE_HEIGHT   (10U)
