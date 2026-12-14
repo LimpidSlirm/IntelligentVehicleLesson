@@ -19,9 +19,9 @@
 // Binary frame preview. The panel stays in its default portrait orientation,
 // so the usable area is 128 x 160 and the 188x120 frame is scaled to 128x80.
 #define APP_PREVIEW_X           (0U)
-#define APP_PREVIEW_Y           (60U)
+#define APP_PREVIEW_Y           (70U)
 #define APP_PREVIEW_W           (128U)
-#define APP_PREVIEW_H           (60U)
+#define APP_PREVIEW_H           (50U)
 
 // Status text is redrawn through per-character SPI writes, so refresh it only
 // every N frames instead of on every change.
@@ -48,6 +48,10 @@
 // 远处行（底行往上 APP_ERROR_ROW_FAR 行）的赛道宽度超过近处行的这个百分比，
 // 就认为横向多了赛道。150 表示宽 1.5 倍以上即判路口。
 #define APP_CROSS_WIDEN_PCT     (150)
+
+// 实测：直道 W=171/160，路口 W=0/180。路口时近处行没有有效的左右点对
+// （宽度算成 0），远处行却接近满画面宽，因此这种情况同样判为路口。
+#define APP_CROSS_MIN_FAR_W     (120)
 
 // Steering error is a weighted blend of centreline points above the bottom
 // row. Using the bottom row alone reacts only once the corner is already under
@@ -295,6 +299,12 @@ static uint8 app_at_crossing (void)
         {
             return 1U;
         }
+
+        // 近处行没有成对边界、远处行却接近满宽：典型的路口画面。
+        if((near_w <= 0) && (far_w >= APP_CROSS_MIN_FAR_W))
+        {
+            return 1U;
+        }
     }
 
     return 0U;
@@ -395,12 +405,15 @@ void app_task(void)
         if(0U == crossing)
         {
             app_update_offset();
+            control_update(center_offset,
+                           (vision_center_count > 0) ? 1U : 0U);
         }
-
-        // Speed is applied every frame; only the steering error is held at a
-        // crossing, so the car keeps moving straight instead of stopping.
-        control_update(center_offset,
-                       ((vision_center_count > 0) || (crossing != 0U)) ? 1U : 0U);
+        else
+        {
+            // 路口直行：回正而不是保持上一帧角度，否则进路口前正在打角时
+            // 会一直偏着穿过路口。
+            control_hold_straight();
+        }
 
         camera_frame_count++;
         app_draw_vision();
@@ -445,6 +458,30 @@ void app_task(void)
                 (int)speed_control_get_left_raw(),
                 (int)speed_control_get_right_raw());
         debug_tft_show(5, tft_debug_text);
+
+        // Near/far track width, used to build the crossing threshold.
+        {
+            int16 near_l;
+            int16 near_r;
+            int16 far_l;
+            int16 far_r;
+            int32 near_w = -1;
+            int32 far_w = -1;
+
+            if(VISION_OK == vision_row_extent(
+                    (uint8_t)(VISION_H - 1 - APP_ERROR_ROW_NEAR), &near_l, &near_r))
+            {
+                near_w = (int32)near_r - (int32)near_l;
+            }
+            if(VISION_OK == vision_row_extent(
+                    (uint8_t)(VISION_H - 1 - APP_ERROR_ROW_FAR), &far_l, &far_r))
+            {
+                far_w = (int32)far_r - (int32)far_l;
+            }
+
+            sprintf(tft_debug_text, "W:%d/%d", (int)near_w, (int)far_w);
+            debug_tft_show(6, tft_debug_text);
+        }
     }
 
     if(one_second_flag)

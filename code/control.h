@@ -37,6 +37,9 @@ uint8 control_is_enabled(void);
 /* line_valid 为 0（丢线）时立即停车并退出闭环。 */
 void control_update(int16 center_offset, uint8 line_valid);
 
+/* 路口专用：清 PID、舵机回正、左右轮同速直行。 */
+void control_hold_straight(void);
+
 /* 供 TFT 显示用。 */
 int16 control_get_angle(void);
 int16 control_get_error(void);

@@ -98,6 +98,22 @@ int16 control_get_angle(void)
     return control_angle;
 }
 
+void control_hold_straight(void)
+{
+    if(0U == control_running)
+    {
+        return;
+    }
+
+    /* 路口直行：清掉 PID 状态，避免带着进路口前的积分/微分继续偏。 */
+    pid_reset(&steer_pid);
+    control_error = 0;
+    control_angle = CHASSIS_STEERING_NEUTRAL;
+
+    chassis_set_steering_angle(control_angle);
+    chassis_set_wheel_speed(CONTROL_SPEED_TARGET, CONTROL_SPEED_TARGET);
+}
+
 int16 control_get_error(void)
 {
     return control_error;
