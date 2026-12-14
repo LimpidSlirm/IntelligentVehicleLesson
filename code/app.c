@@ -1,12 +1,9 @@
 #include "app.h"
-#include "app_config.h"
 #include "chassis.h"
 #include "key.h"
 #include "motor.h"
 #include "servo.h"
 #include "speed.h"
-#include "wifi_spi.h"
-#include "seekfree_assistant.h"
 #include "vision.h"
 #include "zf_device_mt9v03x.h"
 
@@ -26,30 +23,24 @@
 // Rows counted from the bottom of the frame by the centreline pass.
 #define APP_CENTER_ROWS         (80U)
 
+// How many bottom rows may be used to pick the edge-walk seeds. Bottom rows
+// often carry reflections or noise; a bad seed starts the walk mid-frame.
+#define APP_SEED_ROWS           (6U)
+
 // Otsu 在"图像几乎均匀"时无解，会返回 0。判据 gray > thr 下 thr=0 会把
 // 所有非纯黑像素判成白，等于整幅全白。这种情况沿用上一次的有效阈值。
 #define APP_THR_MIN             (20U)
 #define APP_THR_MAX             (235U)
 
-// TFT 预览与 WiFi 图传每 N 帧做一次。算法本身仍逐帧运行，
-// OFFS 保持实时；整幅 188x120 每帧都发会明显拖低帧率。
-#define APP_OUTPUT_DIV          (3U)
-
-// The binarized frame is copied before sending so a new frame cannot
-// tear the one that is being transmitted.
-uint8 image_copy[MT9V03X_H][MT9V03X_W];
-
-static seekfree_assistant_camera_struct camera_information;
 static char tft_debug_text[40];
 static uint8 camera_threshold;
 static volatile uint32 camera_frame_count;
 static volatile uint8 one_second_flag;
 static int16 center_offset;
 static uint8 last_valid_threshold = 100U;
-static uint8 output_div;
-static uint8 raw_stream;        // 0 = 二值图，1 = 原始灰度图
+static uint8 show_gray;         // 0 = 显示二值图，1 = 显示原始灰度图
 static uint8 status_threshold;
-static uint8 status_raw_stream = 0xFFU;
+static uint8 status_show_gray = 0xFFU;
 static int16 status_left;
 static int16 status_right;
 static int16 status_center;
@@ -90,7 +81,7 @@ static uint16 app_preview_y (int16 y)
     return (uint16)(APP_PREVIEW_Y + ((uint32)y * APP_PREVIEW_H) / VISION_H);
 }
 
-// Draw the binary frame, then overlay the three point lists so the actual
+// Draw the selected frame, then overlay the three point lists so the actual
 // detection result can be compared against the track on the panel itself.
 static void app_draw_vision (void)
 {
@@ -102,10 +93,20 @@ static void app_draw_vision (void)
     uint8 which;
     int16 index;
 
-    // threshold 1 turns the 0/1 binary frame into black/white pixels.
-    tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_bin,
-                           VISION_W, VISION_H,
-                           APP_PREVIEW_W, APP_PREVIEW_H, 1U);
+    if(show_gray != 0U)
+    {
+        // threshold 0 switches the driver to gray output.
+        tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_gray,
+                               VISION_W, VISION_H,
+                               APP_PREVIEW_W, APP_PREVIEW_H, 0U);
+    }
+    else
+    {
+        // threshold 1 maps the 0/1 binary frame to black/white.
+        tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_bin,
+                               VISION_W, VISION_H,
+                               APP_PREVIEW_W, APP_PREVIEW_H, 1U);
+    }
 
     lists[0] = vision_edge_left;
     lists[1] = vision_edge_right;
@@ -125,58 +126,6 @@ static void app_draw_vision (void)
                               colors[which]);
         }
     }
-}
-// The WiFi module shares SPI_3 with nothing else, but its init must stay
-// before motor/encoder/servo init: their pin setup breaks the SPI transfer.
-static void app_wifi_init(void)
-{
-    while(wifi_init(APP_WIFI_SSID, APP_WIFI_PASSWORD))
-    {
-        // wifi_init_step tells which stage broke:
-        //   1 = module not answering over SPI
-        //   2 = stopped after reading the MAC
-        //   3 = could not join the access point
-        sprintf(tft_debug_text, "WiFi fail step %d", (int)wifi_init_step);
-        debug_tft_show(1, tft_debug_text);
-        debug_tft_show(2, "WiFi: retry ...");
-
-        uart_write_string(UART_0, "WIFI FAIL STEP=");
-        uart_write_byte(UART_0, (uint8)('0' + wifi_init_step));
-        uart_write_string(UART_0, "\r\n");
-
-        system_delay_ms(100);
-    }
-    uart_write_string(UART_0, "WIFI OK\r\n");
-    debug_tft_show(1, "WiFi: connected");
-    debug_tft_show(2, "");
-
-    uart_write_string(UART_0, "VER:");
-    uart_write_string(UART_0, wifi_version);
-    uart_write_string(UART_0, "\r\nMAC:");
-    uart_write_string(UART_0, wifi_mac_addr);
-    uart_write_string(UART_0, "\r\nIP :");
-    uart_write_string(UART_0, wifi_ip_addr_port);
-    uart_write_string(UART_0, "\r\n");
-
-    sprintf(tft_debug_text, "Ver :%s", wifi_version);
-    debug_tft_show(3, tft_debug_text);
-    sprintf(tft_debug_text, "MAC :%s", wifi_mac_addr);
-    debug_tft_show(4, tft_debug_text);
-    sprintf(tft_debug_text, "IP  :%s", wifi_ip_addr_port);
-    debug_tft_show(5, tft_debug_text);
-
-    while(wifi_socket_connect("TCP", APP_TARGET_IP, APP_TARGET_PORT, APP_LOCAL_PORT))
-    {
-        uart_write_string(UART_0, "TCP FAIL\r\n");
-        debug_tft_show(6, "TCP : connect fail");
-        debug_tft_show(7, "TCP : retry ...");
-        system_delay_ms(100);
-    }
-    uart_write_string(UART_0, "TCP OK\r\n");
-    debug_tft_show(6, "TCP : connected");
-    debug_tft_show(7, "");
-
-    seekfree_assistant_interface_init(SEEKFREE_ASSISTANT_WIFI_SPI);
 }
 
 static void app_camera_init(void)
@@ -200,10 +149,6 @@ static void app_camera_init(void)
         uart_write_string(UART_0, "CAM EXP=100\r\n");
         debug_tft_show(8, "CAM exp: 100");
     }
-
-    seekfree_assistant_camera_config(&camera_information,
-                                     SEEKFREE_ASSISTANT_CAMERA_TYPE_MT9V03X,
-                                     MT9V03X_W, MT9V03X_H, image_copy[0]);
 }
 
 void app_pit_1ms(void)
@@ -224,9 +169,8 @@ void app_init(void)
     tft180_set_font(TFT180_6X8_FONT);
     tft180_set_color(RGB565_GREEN, RGB565_BLACK);
     tft180_clear();
-    debug_tft_show(0, "--- WIFI CAMERA ---");
+    debug_tft_show(0, "--- VISION DEBUG ---");
 
-    app_wifi_init();
     key_module_init();
     motor_init();
     speed_control_init();
@@ -235,7 +179,7 @@ void app_init(void)
 
     vision_init();
     app_camera_init();
-    debug_tft_show(9, "IMG : streaming");
+    debug_tft_show(9, "VISION: running");
 
     // The PIT scans keys and updates the motor ramp every millisecond.
     pit_ms_init(CCU60_CH0, 1);
@@ -243,7 +187,6 @@ void app_init(void)
 
 void app_task(void)
 {
-    uint32 index;
     uint8 raw_threshold;
     key_event_enum event;
 
@@ -264,13 +207,11 @@ void app_task(void)
         vision_open_3x3(vision_bin, VISION_W, VISION_H);
         vision_close_3x3(vision_bin, VISION_W, VISION_H);
 
-        // Seed both boundary walks on the bottom row: vision_find_jump returns
-        // the outermost white pixel of that row, which is what the
-        // eight-neighbour walk needs to keep its inner/outer side straight.
-        vision_edge_left_start  = vision_find_jump(vision_bin, VISION_W, VISION_H,
-                                                  VISION_H - 1U, 1);
-        vision_edge_right_start = vision_find_jump(vision_bin, VISION_W, VISION_H,
-                                                   VISION_H - 1U, 0);
+        // Seed both boundary walks from the most reliable bottom row: a noisy
+        // bottom pixel would otherwise start the walk in the middle of the frame.
+        vision_find_start_row(VISION_W, VISION_H, APP_SEED_ROWS,
+                              &vision_edge_left_start,
+                              &vision_edge_right_start);
 
         // find_edge clears its own count when it runs. When the seed is
         // invalid it is not called at all, so clear the count here: otherwise
@@ -299,27 +240,7 @@ void app_task(void)
         vision_find_center(VISION_W, VISION_H, APP_CENTER_ROWS);
         camera_frame_count++;
 
-        output_div++;
-        if(output_div >= APP_OUTPUT_DIV)
-        {
-            output_div = 0U;
-
-            app_draw_vision();
-
-            if(raw_stream != 0U)
-            {
-                // 原始灰度：用来判断是不是过曝导致 Otsu 退化
-                memcpy(image_copy[0], vision_gray, VISION_PIXELS);
-            }
-            else
-            {
-                for(index = 0U; index < VISION_PIXELS; index++)
-                {
-                    image_copy[0][index] = (vision_bin[index] != 0U) ? 0xFFU : 0x00U;
-                }
-            }
-            seekfree_assistant_camera_send(&camera_information);
-        }
+        app_draw_vision();
     }
 
     // Per-frame counters and the bottom-row centreline offset. OFFS is
@@ -338,14 +259,14 @@ void app_task(void)
     // Rewriting the status lines every loop would cost more SPI time than the
     // preview itself, so only touch them when a value actually changed.
     if((camera_threshold   != status_threshold) ||
-       (raw_stream         != status_raw_stream) ||
+       (show_gray          != status_show_gray) ||
        (vision_edge_left_count  != status_left) ||
        (vision_edge_right_count != status_right) ||
        (vision_center_count     != status_center) ||
        (center_offset          != status_offset))
     {
         status_threshold = camera_threshold;
-        status_raw_stream = raw_stream;
+        status_show_gray = show_gray;
         status_left      = vision_edge_left_count;
         status_right     = vision_edge_right_count;
         status_center    = vision_center_count;
@@ -359,7 +280,7 @@ void app_task(void)
         debug_tft_show(1, tft_debug_text);
         sprintf(tft_debug_text, "OFFS:%d", (int)center_offset);
         debug_tft_show(2, tft_debug_text);
-        sprintf(tft_debug_text, "MODE:%s", (raw_stream != 0U) ? "GRY" : "BIN");
+        sprintf(tft_debug_text, "MODE:%s", (show_gray != 0U) ? "GRY" : "BIN");
         debug_tft_show(3, tft_debug_text);
     }
 
@@ -372,7 +293,7 @@ void app_task(void)
     event = key_module_get_event(KEY_4);
     if(event == KEY_EVT_SHORT || event == KEY_EVT_LONG)
     {
-        raw_stream = (uint8)!raw_stream;
+        show_gray = (uint8)!show_gray;
     }
 
     event = key_module_get_event(KEY_2);
