@@ -1,7 +1,10 @@
 #include "app.h"
 #include "chassis.h"
+#include "control.h"
 #include "key.h"
 #include "motor.h"
+#include "servo.h"
+#include "speed.h"
 #include "servo.h"
 #include "speed.h"
 #include "vision.h"
@@ -16,9 +19,13 @@
 // Binary frame preview. The panel stays in its default portrait orientation,
 // so the usable area is 128 x 160 and the 188x120 frame is scaled to 128x80.
 #define APP_PREVIEW_X           (0U)
-#define APP_PREVIEW_Y           (40U)
+#define APP_PREVIEW_Y           (60U)
 #define APP_PREVIEW_W           (128U)
-#define APP_PREVIEW_H           (80U)
+#define APP_PREVIEW_H           (60U)
+
+// Status text is redrawn through per-character SPI writes, so refresh it only
+// every N frames instead of on every change.
+#define APP_STATUS_DIV          (10U)
 
 // Rows counted from the bottom of the frame by the centreline pass.
 #define APP_CENTER_ROWS         (80U)
@@ -26,6 +33,32 @@
 // How many bottom rows may be used to pick the edge-walk seeds. Bottom rows
 // often carry reflections or noise; a bad seed starts the walk mid-frame.
 #define APP_SEED_ROWS           (6U)
+
+// The 128x80 preview costs more SPI time than everything else in the loop, and
+// it delays the steering update. Redraw the picture only every N frames while
+// the overlay points stay live every frame.
+#define APP_TFT_IMAGE_DIV       (3U)
+
+// 十字或 T 字路口：横向赛道会把某一侧边线一直连到图像边界，中线因此被拉向
+// 一侧，表现为在路口乱拐。判据必须看“不对称”：一侧贴边、另一侧还停在画面
+// 另一半，才说明多出来的是横向赛道。左右同时贴边是正常宽直道，不能算路口。
+// 判为路口时保持上一帧的转向，但速度照常下发（否则车会直接停住）。
+#define APP_CROSS_EDGE_MARGIN   (2)
+
+// 远处行（底行往上 APP_ERROR_ROW_FAR 行）的赛道宽度超过近处行的这个百分比，
+// 就认为横向多了赛道。150 表示宽 1.5 倍以上即判路口。
+#define APP_CROSS_WIDEN_PCT     (150)
+
+// Steering error is a weighted blend of centreline points above the bottom
+// row. Using the bottom row alone reacts only once the corner is already under
+// the car, which shows up as a late turn-in. Weights apply to the rows 0, 20
+// and 40 above the bottom: near:mid:far = 3:2:1.
+#define APP_ERROR_ROW_NEAR      (0U)
+#define APP_ERROR_ROW_MID       (20U)
+#define APP_ERROR_ROW_FAR       (40U)
+#define APP_ERROR_W_NEAR        (3)
+#define APP_ERROR_W_MID         (2)
+#define APP_ERROR_W_FAR         (1)
 
 // Otsu 在"图像几乎均匀"时无解，会返回 0。判据 gray > thr 下 thr=0 会把
 // 所有非纯黑像素判成白，等于整幅全白。这种情况沿用上一次的有效阈值。
@@ -41,10 +74,14 @@ static uint8 last_valid_threshold = 100U;
 static uint8 show_gray;         // 0 = 显示二值图，1 = 显示原始灰度图
 static uint8 status_threshold;
 static uint8 status_show_gray = 0xFFU;
+static uint8 status_div;
+static uint8 crossing;
 static int16 status_left;
 static int16 status_right;
 static int16 status_center;
 static int16 status_offset;
+static int16 status_angle;
+static uint8 status_run;
 
 // Clear the whole line before writing, truncate long text: writing past the
 // right edge would trip the driver assertion.
@@ -90,22 +127,32 @@ static void app_draw_vision (void)
     const int16  counts[3] = { vision_edge_left_count,
                                vision_edge_right_count,
                                vision_center_count };
+    static uint8 image_div;
     uint8 which;
     int16 index;
 
-    if(show_gray != 0U)
+    if(0U == image_div)
     {
-        // threshold 0 switches the driver to gray output.
-        tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_gray,
-                               VISION_W, VISION_H,
-                               APP_PREVIEW_W, APP_PREVIEW_H, 0U);
+        if(show_gray != 0U)
+        {
+            // threshold 0 switches the driver to gray output.
+            tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_gray,
+                                   VISION_W, VISION_H,
+                                   APP_PREVIEW_W, APP_PREVIEW_H, 0U);
+        }
+        else
+        {
+            // threshold 1 maps the 0/1 binary frame to black/white.
+            tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_bin,
+                                   VISION_W, VISION_H,
+                                   APP_PREVIEW_W, APP_PREVIEW_H, 1U);
+        }
     }
-    else
+
+    image_div++;
+    if(image_div >= APP_TFT_IMAGE_DIV)
     {
-        // threshold 1 maps the 0/1 binary frame to black/white.
-        tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_bin,
-                               VISION_W, VISION_H,
-                               APP_PREVIEW_W, APP_PREVIEW_H, 1U);
+        image_div = 0U;
     }
 
     lists[0] = vision_edge_left;
@@ -151,6 +198,108 @@ static void app_camera_init(void)
     }
 }
 
+// Steering error blends three centreline rows above the bottom (3:2:1).
+// OFFS is the blended centre_x minus the frame's horizontal middle:
+// negative means the midline sits left of centre, positive means right.
+static void app_update_offset (void)
+{
+    const uint8 rows[3] =
+    {
+        APP_ERROR_ROW_NEAR, APP_ERROR_ROW_MID, APP_ERROR_ROW_FAR
+    };
+    const int32 weights[3] =
+    {
+        APP_ERROR_W_NEAR, APP_ERROR_W_MID, APP_ERROR_W_FAR
+    };
+    int32 sum_x = 0;
+    int32 sum_w = 0;
+    uint8 which;
+
+    for(which = 0U; which < 3U; which++)
+    {
+        int32 target_y = (int32)VISION_H - 1 - (int32)rows[which];
+        int16 best = -1;
+        int32 best_gap = 0;
+        int16 index;
+
+        for(index = 0; index < vision_center_count; index++)
+        {
+            int32 gap = (int32)vision_center[index].y - target_y;
+
+            if(gap < 0)
+            {
+                gap = -gap;
+            }
+            if((best < 0) || (gap < best_gap))
+            {
+                best_gap = gap;
+                best = index;
+            }
+        }
+
+        if(best >= 0)
+        {
+            sum_x += (int32)vision_center[best].x * weights[which];
+            sum_w += weights[which];
+        }
+    }
+
+    if(sum_w > 0)
+    {
+        center_offset = (int16)((sum_x / sum_w) - (VISION_W / 2));
+    }
+    else
+    {
+        center_offset = 0;
+    }
+}
+
+// 一侧贴边、另一侧仍停在画面的另一半，或者远处某一行明显比近处行宽，都说明
+// 画面里多了横向赛道。远处更宽是路口最可靠的征兆：车头处赛道本来就占满视野，
+// 单看底行反而看不出来。
+static uint8 app_at_crossing (void)
+{
+    const int16 middle = (int16)(VISION_W / 2);
+    int16 near_l;
+    int16 near_r;
+    int16 far_l;
+    int16 far_r;
+
+    if((vision_edge_left_start.x < 0) || (vision_edge_right_start.x < 0))
+    {
+        return 0U;
+    }
+
+    if((vision_edge_left_start.x <= APP_CROSS_EDGE_MARGIN) &&
+       (vision_edge_right_start.x <  middle))
+    {
+        return 1U;
+    }
+
+    if((vision_edge_right_start.x >= (int16)(VISION_W - 1 - APP_CROSS_EDGE_MARGIN)) &&
+       (vision_edge_left_start.x >  middle))
+    {
+        return 1U;
+    }
+
+    if((VISION_OK == vision_row_extent((uint8_t)(VISION_H - 1 - APP_ERROR_ROW_NEAR),
+                                       &near_l, &near_r)) &&
+       (VISION_OK == vision_row_extent((uint8_t)(VISION_H - 1 - APP_ERROR_ROW_FAR),
+                                       &far_l, &far_r)))
+    {
+        int32 near_w = (int32)near_r - (int32)near_l;
+        int32 far_w  = (int32)far_r - (int32)far_l;
+
+        if((near_w > 0) && (far_w > 0) &&
+           ((far_w * 100) > (near_w * APP_CROSS_WIDEN_PCT)))
+        {
+            return 1U;
+        }
+    }
+
+    return 0U;
+}
+
 void app_pit_1ms(void)
 {
     static uint16 tick;
@@ -179,6 +328,7 @@ void app_init(void)
 
     vision_init();
     app_camera_init();
+    control_init();
     debug_tft_show(9, "VISION: running");
 
     // The PIT scans keys and updates the motor ramp every millisecond.
@@ -238,39 +388,39 @@ void app_task(void)
         }
 
         vision_find_center(VISION_W, VISION_H, APP_CENTER_ROWS);
-        camera_frame_count++;
 
+        // Update the steering first: drawing the preview blocks on SPI, and
+        // the servo should not wait for it.
+        crossing = app_at_crossing();
+        if(0U == crossing)
+        {
+            app_update_offset();
+        }
+
+        // Speed is applied every frame; only the steering error is held at a
+        // crossing, so the car keeps moving straight instead of stopping.
+        control_update(center_offset,
+                       ((vision_center_count > 0) || (crossing != 0U)) ? 1U : 0U);
+
+        camera_frame_count++;
         app_draw_vision();
     }
 
-    // Per-frame counters and the bottom-row centreline offset. OFFS is
-    // centre_x minus the frame's horizontal middle: negative means the
-    // midline sits left of centre, positive means right.
-    if(vision_center_count > 0)
+    // Status text costs a lot of SPI time (per-character pixel writes) and the
+    // angle changes every frame, so throttle it instead of redrawing on change.
+    status_div++;
+    if(status_div >= APP_STATUS_DIV)
     {
-        center_offset = (int16)(vision_center[vision_center_count - 1].x
-                                - (VISION_W / 2));
-    }
-    else
-    {
-        center_offset = 0;
-    }
+        status_div = 0U;
 
-    // Rewriting the status lines every loop would cost more SPI time than the
-    // preview itself, so only touch them when a value actually changed.
-    if((camera_threshold   != status_threshold) ||
-       (show_gray          != status_show_gray) ||
-       (vision_edge_left_count  != status_left) ||
-       (vision_edge_right_count != status_right) ||
-       (vision_center_count     != status_center) ||
-       (center_offset          != status_offset))
-    {
         status_threshold = camera_threshold;
         status_show_gray = show_gray;
         status_left      = vision_edge_left_count;
         status_right     = vision_edge_right_count;
         status_center    = vision_center_count;
         status_offset    = center_offset;
+        status_angle     = control_get_angle();
+        status_run       = control_is_enabled();
 
         sprintf(tft_debug_text, "THR :%d FPS:%d",
                 (int)camera_threshold, (int)camera_frame_count);
@@ -278,10 +428,23 @@ void app_task(void)
         sprintf(tft_debug_text, "L:%2d R:%2d C:%2d",
                 (int)status_left, (int)status_right, (int)status_center);
         debug_tft_show(1, tft_debug_text);
-        sprintf(tft_debug_text, "OFFS:%d", (int)center_offset);
+        sprintf(tft_debug_text, "OFFS:%d A:%d C:%d",
+                (int)status_offset,
+                (int)status_angle,
+                (int)servo_get_current_angle());
         debug_tft_show(2, tft_debug_text);
-        sprintf(tft_debug_text, "MODE:%s", (show_gray != 0U) ? "GRY" : "BIN");
+        sprintf(tft_debug_text, "MODE:%s %s",
+                (show_gray != 0U) ? "GRY" : "BIN",
+                (crossing != 0U) ? "CROSS" : ((status_run != 0U) ? "RUN" : "STOP"));
         debug_tft_show(3, tft_debug_text);
+        sprintf(tft_debug_text, "SPD:%d/%d",
+                (int)speed_control_get_left_measurement(),
+                (int)speed_control_get_right_measurement());
+        debug_tft_show(4, tft_debug_text);
+        sprintf(tft_debug_text, "ENC:%d/%d",
+                (int)speed_control_get_left_raw(),
+                (int)speed_control_get_right_raw());
+        debug_tft_show(5, tft_debug_text);
     }
 
     if(one_second_flag)
@@ -290,15 +453,22 @@ void app_task(void)
         camera_frame_count = 0U;
     }
 
+    // P11.3 is the only key that still works: short press starts or stops the
+    // closed loop, long press switches the preview between binary and gray.
     event = key_module_get_event(KEY_4);
-    if(event == KEY_EVT_SHORT || event == KEY_EVT_LONG)
+    if(event == KEY_EVT_LONG)
     {
         show_gray = (uint8)!show_gray;
+    }
+    else if(event == KEY_EVT_SHORT)
+    {
+        control_enable((uint8)!control_is_enabled());
     }
 
     event = key_module_get_event(KEY_2);
     if(event == KEY_EVT_SHORT || event == KEY_EVT_LONG)
     {
+        control_enable(0U);
         chassis_stop_immediate();
     }
 }

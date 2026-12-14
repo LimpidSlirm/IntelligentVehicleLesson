@@ -3,7 +3,7 @@
 
 #include "zf_common_headfile.h"
 
-#define MOTOR_SPEED_MAX  (5000) /* Maximum drive duty; PWM_DUTY_MAX is 10000. */
+#define MOTOR_SPEED_MAX  (8000) /* Maximum drive duty; PWM_DUTY_MAX is 10000. */
 
 /* Initialize two PWM outputs for each motor's A/B H-bridge inputs. */
 void motor_init(void);

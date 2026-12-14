@@ -59,7 +59,7 @@ IFX_INTERRUPT(cc60_pit_ch0_isr, 0, CCU6_0_CH0_ISR_PRIORITY)
     key_module_scan();                              // ����ɨ�裨״̬��������
     motor_update();
     servo_tick++;
-    if(servo_tick >= 50U)
+    if(servo_tick >= 10U)
     {
         servo_tick = 0;
         servo_update();

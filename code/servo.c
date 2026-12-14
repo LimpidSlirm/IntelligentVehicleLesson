@@ -62,11 +62,19 @@ void servo_update(void)
 
     if(servo_current_angle < servo_target_angle)
     {
-        servo_current_angle++;
+        servo_current_angle += SERVO_SLEW_STEP_DEG;
+        if(servo_current_angle > servo_target_angle)
+        {
+            servo_current_angle = servo_target_angle;
+        }
     }
     else if(servo_current_angle > servo_target_angle)
     {
-        servo_current_angle--;
+        servo_current_angle -= SERVO_SLEW_STEP_DEG;
+        if(servo_current_angle < servo_target_angle)
+        {
+            servo_current_angle = servo_target_angle;
+        }
     }
     else
     {

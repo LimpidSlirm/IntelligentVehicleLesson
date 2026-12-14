@@ -16,4 +16,9 @@ int16 speed_control_get_right_measurement(void);
 int16 speed_control_get_left_output(void);
 int16 speed_control_get_right_output(void);
 
+/* Raw encoder counts of the last 10 ms window, before the sign is applied.
+ * Useful to check the encoder wiring. */
+int16 speed_control_get_left_raw(void);
+int16 speed_control_get_right_raw(void);
+
 #endif
