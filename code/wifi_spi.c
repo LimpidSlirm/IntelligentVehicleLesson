@@ -486,6 +486,20 @@ uint8 wifi_udp_send_now (void)
 // 使用示例     wifi_send_buffer(buffer, 100);
 // 备注信息
 //-------------------------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------------------------
+// 函数简介     读取 SPI 通讯互斥状态，仅供诊断
+// 返回参数     0 = 空闲，1 = 忙
+// 备注信息     wifi_send_buffer 在非空闲时会直接返回、什么都不发。
+//              若这里长期是 1，说明上一次通讯卡住，后续所有发送都会被静默丢弃。
+//-------------------------------------------------------------------------------------------------------------------
+uint8 wifi_get_state (void)
+{
+    return (uint8)wifi_mutex;
+}
+// 上一次 wifi_send_buffer 结束时仍未发出的字节数。0 表示整包已交给模块，
+// 非 0 说明等待模块空闲超时或互斥被占用，数据实际丢了。仅供诊断。
+uint32 wifi_last_leftover = 0;
+
 uint32 wifi_send_buffer (const uint8 *buffer, uint32 length)
 {
     uint16 send_length;
@@ -546,6 +560,8 @@ uint32 wifi_send_buffer (const uint8 *buffer, uint32 length)
         }
         wifi_mutex = WIFI_IDLE;
     }
+
+    wifi_last_leftover = length;
     return length;
 }
 

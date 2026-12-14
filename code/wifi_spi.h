@@ -137,7 +137,12 @@ typedef struct
                 
 extern char wifi_version[12];                               // 固件版本         字符串
 extern char wifi_mac_addr[20];                              // 模块MAC地址      字符串
-extern char wifi_ip_addr_port[25];                          // IP地址与端口号   字符串
+extern char wifi_ip_addr_port[25];
+// 上一次 wifi_init() 失败在哪一步，仅供诊断：
+//   1 = 读固件版本失败（模块没响应：SPI 接线、供电、模块未插）
+//   2 = 读 MAC 后中断（一般不会停在这里）
+//   3 = 连接热点失败（SSID/密码错、热点不支持、超出信道范围）
+extern uint8 wifi_init_step;                          // IP地址与端口号   字符串
 
 uint8  wifi_connect        (char *wifi_ssid, char *pass_word);
 uint8  wifi_socket_connect      (char *transport_type, char *ip_addr, char *port, char *local_port);
@@ -147,6 +152,9 @@ uint32 wifi_send_buffer         (const uint8 *buff, uint32 length);
 uint32 wifi_read_buffer         (uint8 *buffer, uint32 length);
 
 uint8  wifi_init                (char *wifi_ssid, char *pass_word);
+
+uint8  wifi_get_state          (void);   // 诊断用：0=空闲 1=忙
+extern uint32 wifi_last_leftover;        // 诊断用：上次发送剩余未发出字节数
 
 #endif
 

@@ -21,12 +21,13 @@
 *     ② vision_otsu_threshold()         大津法求全局二值化阈值（带参）
 *     ③ vision_otsu_threshold_default() 同上，无参版，直接读 vision_gray
 *     ④ vision_binarize()               按阈值生成二值图
-*     ⑤ vision_open_3x3()               二值图 3x3 开运算（去小噪点）
-*     ⑥ vision_find_jump()              找赛道边缘跳变点（产生起始点用）
-*     ⑦ vision_find_edge()              八邻域边缘查找
+*     ⑤ vision_open_3x3()               二值图 3x3 开运算（去白色孤点）
+*     ⑥ vision_close_3x3()              二值图 3x3 闭运算（填黑色小孔）
+*     ⑦ vision_find_jump()              找赛道边缘跳变点（产生起始点用）
+*     ⑧ vision_find_edge()              八邻域边缘查找
+*     ⑨ vision_find_center()            由左右边线计算中线（缺边外推）
 *
 * 待实现（按指令逐步加入）：
-*     ⑧ 中线计算 -> vision_center（依赖两侧边缘点）
 *     ⑨ 调度层整合（上电初始化、失联/超速保护）
 *
 * 四个数组
@@ -112,6 +113,7 @@ extern uint8_t vision_gray[VISION_PIXELS];                      // 灰度图，�
 //   调用顺序为：
 //       vision_binarize(gray, w, h, thr, vision_bin);
 //       vision_open_3x3(vision_bin, w, h);
+//       vision_close_3x3(vision_bin, w, h);
 //       vision_find_edge(start, out, cap, 1);
 extern uint8_t vision_bin[VISION_PIXELS];                       // 二值图，1=白（边缘/赛道） 0=黑
 
@@ -259,6 +261,8 @@ int32_t vision_binarize (const uint8_t *gray, uint8_t w, uint8_t h,
 //-------------------------------------------------------------------------------------------------------------------
 int32_t vision_open_3x3 (uint8_t *bin, uint8_t w, uint8_t h);
 
+int32_t vision_close_3x3 (uint8_t *bin, uint8_t w, uint8_t h);
+
 //-------------------------------------------------------------------------------------------------------------------
 // 函数简介     从某一行中间向一侧找"赛道边缘跳变点"（白区最外侧的那个白点）
 // 参数说明     bin         二值图，1=白 0=黑，长度 >= w*h
@@ -292,6 +296,18 @@ int32_t vision_find_edge (vision_point_struct start, vision_point_struct *edge,
 // 函数简介     初始化
 // 返回参数     无
 //-------------------------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------------------------
+// 函数简介     由左右边线点计算中线点，写 vision_center / vision_center_count
+// 参数说明     w           图像宽度（列数），uint8_t
+//              h           图像高度（行数），uint8_t
+//              row_count   从图像底行往上参与计算的行数，0 表示全部
+// 返回参数     >= 0        写入的中线点数
+//              <  0        VISION_ERR_PARAM（参数无效，此时 count 置 0）
+//
+// 备注信息     同行有左右点时取中点；缺一侧时按最近有效行的赛道宽度外推；
+//              两侧都缺则跳过该行。输出点按 y 递增排列。
+//-------------------------------------------------------------------------------------------------------------------
+int32_t vision_find_center (uint8_t w, uint8_t h, uint8_t row_count);
 void vision_init (void);
 
 #endif

@@ -62,6 +62,14 @@ static uint8_t vision_open_scratch[VISION_PIXELS];
 int16_t vision_edge_left_count;
 int16_t vision_edge_right_count;
 int16_t vision_center_count;
+// 中线计算的按行索引表。
+//
+// 为什么是文件级 static 而不是局部数组：CPU0 用户栈只有 2 KB，
+// 三张表合计 3 x 120 x 2 = 720 字节，放栈上会挤掉其他调用。
+// 与 vision_open_scratch 一样，代价是本文件的中线函数不可重入。
+static int16_t vision_row_left[VISION_H];
+static int16_t vision_row_right[VISION_H];
+static int16_t vision_row_width[VISION_H];
 
 //====================================================大津法====================================================
 
@@ -507,6 +515,49 @@ int32_t vision_open_3x3 (uint8_t *bin, uint8_t w, uint8_t h)
     return VISION_OK;
 }
 
+//-------------------------------------------------------------------------------------------------------------------
+// 函数简介     对二值图做 3x3 闭运算（先膨胀后腐蚀）
+// 参数说明     bin         二值图，1=白 0=黑，长度 >= w*h。就地修改
+//              w/h         图像宽高
+// 返回参数     VISION_OK(0) 成功；VISION_ERR_PARAM(-1) 参数无效
+//
+// 备注信息     通过反相、复用开运算、再反相实现，填补白色赛道中的小黑孔。
+//-------------------------------------------------------------------------------------------------------------------
+int32_t vision_close_3x3 (uint8_t *bin, uint8_t w, uint8_t h)
+{
+    int32_t index;
+    int32_t result;
+    const int32_t total = (int32_t)w * (int32_t)h;
+
+    if((NULL == bin) || (0 == w) || (0 == h) || (w < 3) || (h < 3))
+    {
+        VISION_ASSERT(0);
+        return VISION_ERR_PARAM;
+    }
+
+    for(index = 0; index < total; index++)
+    {
+        bin[index] = (uint8_t)!bin[index];
+    }
+
+    result = vision_open_3x3(bin, w, h);
+    if(VISION_OK != result)
+    {
+        for(index = 0; index < total; index++)
+        {
+            bin[index] = (uint8_t)!bin[index];
+        }
+        return result;
+    }
+
+    for(index = 0; index < total; index++)
+    {
+        bin[index] = (uint8_t)!bin[index];
+    }
+
+    return VISION_OK;
+}
+
 //====================================================边缘跳变点====================================================
 
 //-------------------------------------------------------------------------------------------------------------------
@@ -810,6 +861,159 @@ int32_t vision_find_edge (vision_point_struct start, vision_point_struct *edge,
     return n;
 }
 
+//====================================================中线计算====================================================
+
+//-------------------------------------------------------------------------------------------------------------------
+// 函数简介     由左右边线点计算中线点
+// 参数说明     w           图像宽度（列数），uint8_t
+//              h           图像高度（行数），uint8_t
+//              row_count   从**图像底行**往上参与计算的行数，0 或超过 h 时按 h 处理
+// 返回参数     >= 0        实际写入 vision_center 的点数
+//              <  0        VISION_ERR_PARAM
+//
+// 备注信息     读 vision_edge_left/right 与其 count，写 vision_center 与其 count。
+//              点按 y 递增排列（图像顶行向底行），前 count 个有效。
+//
+//              **配对规则（按需求确定）**：
+//                  ① 左右都在同一行 -> 取中点；
+//                  ② 只有一侧 -> 用**最近一个有效行的赛道宽度**外推出另一侧再取中点；
+//                  ③ 两侧都没有 -> 该行不产生中线点。
+//
+//              为什么外推要用"最近有效行"而不是固定宽度：
+//                  透视下赛道宽度随行号变化，远处窄近处宽。取固定宽度会让
+//                  远处中线的外推值系统性偏移；取最近有效行则跟着透视走。
+//                  查找方向是**由底向上**（先处理离车最近的行），因为底行
+//                  像素最多、最可靠，用它给上面的行提供宽度依据。
+//
+//              外推出的坐标会钳到 [0, w-1]：外推值超过图像边界时若直接写入，
+//              上层会拿到一个不存在的列号。
+//
+//              参数校验：w/h 为 0、h 超过 VISION_H 时断言并返回 VISION_ERR_PARAM，
+//              此时 count 置 0（安全侧：不留下上一帧的点）。
+//-------------------------------------------------------------------------------------------------------------------
+int32_t vision_find_center (uint8_t w, uint8_t h, uint8_t row_count)
+{
+    int32_t y;
+    int32_t y_lo;
+    int32_t y_hi;
+    int32_t i;
+    int32_t n = 0;
+    int32_t last_width = 0;
+
+    vision_center_count = 0;
+
+    // ---- 参数校验 ----
+    if((0 == w) || (0 == h) || ((int32_t)h > VISION_H))
+    {
+        VISION_ASSERT(0);
+        return VISION_ERR_PARAM;
+    }
+
+    // ---- 清空中线槽位：失败路径也不留旧值 ----
+    for(i = 0; i < VISION_POINTS; i++)
+    {
+        vision_center[i].x = -1;
+        vision_center[i].y = -1;
+    }
+
+    // ---- 把点列表摊成按行索引的表 ----
+    // 同一行出现多个点时保留第一个。边线沿垂直方向延伸，同一行的重复点
+    // 来自横向的一两步，x 相差很小，取哪个都不影响中点。
+    for(y = 0; y < (int32_t)h; y++)
+    {
+        vision_row_left[y]  = -1;
+        vision_row_right[y] = -1;
+        vision_row_width[y] = 0;
+    }
+
+    for(i = 0; i < (int32_t)vision_edge_left_count; i++)
+    {
+        y = vision_edge_left[i].y;
+        if((y >= 0) && (y < (int32_t)h) && (-1 == vision_row_left[y]))
+        {
+            vision_row_left[y] = vision_edge_left[i].x;
+        }
+    }
+
+    for(i = 0; i < (int32_t)vision_edge_right_count; i++)
+    {
+        y = vision_edge_right[i].y;
+        if((y >= 0) && (y < (int32_t)h) && (-1 == vision_row_right[y]))
+        {
+            vision_row_right[y] = vision_edge_right[i].x;
+        }
+    }
+
+    // ---- 处理行范围：从底行往上 row_count 行 ----
+    if((0 == row_count) || ((int32_t)row_count > (int32_t)h))
+    {
+        row_count = h;
+    }
+
+    y_hi = (int32_t)h - 1;
+    y_lo = y_hi - (int32_t)row_count + 1;
+    if(y_lo < 0)
+    {
+        y_lo = 0;
+    }
+
+    // ---- 第一步：自底向上，为每一行定出赛道宽度 ----
+    // 底行最可靠，先算；上面缺边的行沿用最近一个有效行的宽度。
+    for(y = y_hi; y >= y_lo; y--)
+    {
+        if((-1 != vision_row_left[y]) && (-1 != vision_row_right[y]))
+        {
+            last_width = vision_row_right[y] - vision_row_left[y];
+            if(last_width < 0)
+            {
+                // 左右点交叉说明这一行判反了，宽度不可用，沿用上一次的值
+                last_width = (vision_row_width[y] > 0) ? vision_row_width[y] : 0;
+            }
+        }
+
+        vision_row_width[y] = (int16_t)last_width;
+    }
+
+    // ---- 第二步：自顶向下写出中线，保证点按 y 递增 ----
+    for(y = y_lo; y <= y_hi; y++)
+    {
+        int32_t left  = vision_row_left[y];
+        int32_t right = vision_row_right[y];
+        int32_t width = vision_row_width[y];
+        int32_t cx;
+
+        if((left >= 0) && (right >= 0))
+        {
+            cx = (left + right) / 2;
+        }
+        else if((left >= 0) && (width > 0))
+        {
+            cx = left + width / 2;
+        }
+        else if((right >= 0) && (width > 0))
+        {
+            cx = right - width / 2;
+        }
+        else
+        {
+            continue;                                   // 这一行无依据，跳过
+        }
+
+        // 外推值可能越界，钳进合法列范围
+        if(cx < 0)                      cx = 0;
+        if(cx > (int32_t)w - 1)         cx = (int32_t)w - 1;
+
+        if(n < VISION_POINTS)
+        {
+            vision_center[n].x = (int16_t)cx;
+            vision_center[n].y = (int16_t)y;
+            n++;
+        }
+    }
+
+    vision_center_count = (int16_t)n;
+    return n;
+}
 //====================================================初始化====================================================
 
 //-------------------------------------------------------------------------------------------------------------------
