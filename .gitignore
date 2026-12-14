@@ -34,8 +34,15 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Local tooling (vision lab is kept outside version control)
-tools/
+# Local tooling: 脚本入库，生成物和采集数据不入库
+tools/frames/
+tools/**/__pycache__/
+tools/*.bin
+*.dll
+# 根目录的相机调试帧
+frames/
+# camera_slam 是独立仓库（自带 .git）且有几百 MB 输出，作为子模块另行管理
+tools/camera_slam/
 
 # Temporary files
 *.tmp

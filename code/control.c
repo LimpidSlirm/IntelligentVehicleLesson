@@ -50,7 +50,7 @@ uint8 control_is_enabled(void)
     return control_running;
 }
 
-void control_update(int16 center_offset, uint8 line_valid)
+void control_update(int16 center_offset_mm, uint8 line_valid)
 {
     int32 output;
 
@@ -66,7 +66,7 @@ void control_update(int16 center_offset, uint8 line_valid)
         return;
     }
 
-    control_error = (int16)(center_offset * CONTROL_STEER_SIGN);
+    control_error = (int16)(center_offset_mm * CONTROL_STEER_SIGN);
     output = pid_update(&steer_pid, (int32)control_error, 0);
 
     control_angle = (int16)(CHASSIS_STEERING_NEUTRAL + output);

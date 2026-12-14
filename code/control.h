@@ -8,11 +8,13 @@
 #define CONTROL_SPEED_TARGET    (12)
 
 /* 转向 PID 增益，按 PID_GAIN_SCALE(1000) 缩放，需要在车上整定。
- * Kp = 3000 表示偏差 10 像素给 30° 转向，偏差 17 像素以上即打满行程。
- * Kd 用误差变化率提前阻尼：偏差每帧变化 10 像素约多给 3°。 */
-#define CONTROL_STEER_KP        (3000)
-#define CONTROL_STEER_KI        (20)
-#define CONTROL_STEER_KD        (300)
+ * 误差单位是**毫米**（app.c 每行各自用 ipm.c 反投影到地面再加权），
+ * 不再是像素。折算依据：画面中心行（0.30 m 处）1 像素 ≈ 3.56 mm，
+ * 原来的像素制 Kp=3000 ≈ 3°/px，等价于 3000/3.56 ≈ 843 °/m。
+ * 所以 Kp=850 表示偏差 10 mm 给 8.5°，约 62 mm 打满行程。 */
+#define CONTROL_STEER_KP        (850)
+#define CONTROL_STEER_KI        (6)
+#define CONTROL_STEER_KD        (85)
 
 /* 正号表示：中线偏右（OFFS>0）时舵机角度增大。实测本车相反，故取 -1。 */
 #define CONTROL_STEER_SIGN      (-1)
@@ -33,9 +35,9 @@ void control_enable(uint8 on);
 /* 当前是否处于闭环运行状态。 */
 uint8 control_is_enabled(void);
 
-/* 每帧调用：center_offset 为中线相对画面中心的像素偏差。 */
+/* 每帧调用：center_offset 为中线相对车头的横向偏差，单位 mm，右为正。 */
 /* line_valid 为 0（丢线）时立即停车并退出闭环。 */
-void control_update(int16 center_offset, uint8 line_valid);
+void control_update(int16 center_offset_mm, uint8 line_valid);
 
 /* 路口专用：清 PID、舵机回正、左右轮同速直行。 */
 void control_hold_straight(void);

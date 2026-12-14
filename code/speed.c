@@ -1,5 +1,6 @@
 #include "speed.h"
 #include "motor.h"
+#include "odometry.h"
 #include "pid.h"
 
 #pragma section all "cpu0_dsram"
@@ -159,6 +160,10 @@ void speed_control_update(void)
         left_count, SPEED_CONTROL_LEFT_FEEDBACK_SIGN);
     right_measurement = speed_control_apply_sign(
         right_count, SPEED_CONTROL_RIGHT_FEEDBACK_SIGN);
+
+    /* 编码器已在本函数开头清零，增量只有这一处能拿到，所以里程计必须
+     * 在这里喂。手推车（目标速度为 0）时同样会累计，方便标定系数。 */
+    odometry_update(left_measurement, right_measurement);
 
     if(left_target == 0)
     {
