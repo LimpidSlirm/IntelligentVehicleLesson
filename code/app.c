@@ -16,21 +16,25 @@
 #pragma section all "cpu0_dsram"
 
 // 6x8 font: 128 x 160 portrait, 21 characters per line.
-#define TFT_DEBUG_LINE_HEIGHT   (10U)
+// 字模高 8 px，行距取 12 留 4 px 间隔（取 10 只剩 2 px，上下行会糊在一起）。
+// 160 / 12 = 13 行：0~12，最后一行画到 y=151，再往下就越界了。
+#define TFT_DEBUG_LINE_HEIGHT   (12U)
 #define TFT_DEBUG_LINE_CHARS    (21U)
+#define TFT_DEBUG_LINES         (13U)
 
-// Binary frame preview. The panel stays in its default portrait orientation,
-// so the usable area is 128 x 160 and the 188x120 frame is scaled to 128x40.
-// 高度压到 40 是为了给第 11 行（y=110）的逆透视读数腾出干净的文字行。
+// 摄像头画面 + 边线/中线叠加预览（二值图，左边界红色、右边界蓝色、中线绿色）。
+// 面板默认竖屏，可视 128 x 160，188x120 的画面压成 128x52，占 y=58~109：
+// 上面留 5 行文字（y=0~55），下面留 3 行文字（y=120~151），互不重叠。
 #define APP_PREVIEW_X           (0U)
-#define APP_PREVIEW_Y           (70U)
+#define APP_PREVIEW_Y           (58U)
 #define APP_PREVIEW_W           (128U)
-#define APP_PREVIEW_H           (40U)
+#define APP_PREVIEW_H           (52U)
 
 // Status text is redrawn through per-character SPI writes, so refresh it only
 // every N frames instead of on every change.
-#define APP_PREVIEW_ENABLE      (0)     /* 0 = 关掉底部预览图，让 7~10 行文字可见 */
-#define APP_STATUS_DIV          (30U)
+// 0 = 关预览，13 行全是文字；1 = 开预览，文字只画 0~4 和 10~12 行。
+#define APP_PREVIEW_ENABLE      (1)
+#define APP_STATUS_DIV          (60U)
 
 // Rows counted from the bottom of the frame by the centreline pass.
 #define APP_CENTER_ROWS         (80U)
@@ -39,24 +43,30 @@
 // often carry reflections or noise; a bad seed starts the walk mid-frame.
 #define APP_SEED_ROWS           (6U)
 
-// The 128x80 preview costs more SPI time than everything else in the loop, and
-// it delays the steering update. Redraw the picture only every N frames while
-// the overlay points stay live every frame.
-#define APP_TFT_IMAGE_DIV       (3U)
+// 预览图（128x52）+ 边线叠加点是主循环里最大的一块 SPI 开销，逐帧画会把
+// 闭环节拍从 50 fps 拖到十几 fps（舵机目标角更新变慢 = 打角迟钝）。
+// 整幅图连同叠加点每 APP_TFT_IMAGE_DIV 帧才画一次。
+#define APP_TFT_IMAGE_DIV       (10U)
 
 // 十字或 T 字路口：横向赛道会把某一侧边线一直连到图像边界，中线因此被拉向
 // 一侧，表现为在路口乱拐。判据必须看“不对称”：一侧贴边、另一侧还停在画面
 // 另一半，才说明多出来的是横向赛道。左右同时贴边是正常宽直道，不能算路口。
-// 判为路口时保持上一帧的转向，但速度照常下发（否则车会直接停住）。
+// 判为路口时舵机回正、两轮同速直行。
 #define APP_CROSS_EDGE_MARGIN   (2)
+
+// 种子行（底 6 行里选出来的那一行）的左右种子点至少隔这么多像素才算
+// “一条赛道”。否则底行只剩一小块白斑（车斜着看、车头出了赛道）时，
+// 空白带边缘贴着边界就会触发下面的“贴边”判据，直道被误判成路口。
+#define APP_CROSS_MIN_SEED_W    (40)
 
 // 远处行（底行往上 APP_ERROR_ROW_FAR 行）的赛道宽度超过近处行的这个百分比，
 // 就认为横向多了赛道。150 表示宽 1.5 倍以上即判路口。
 #define APP_CROSS_WIDEN_PCT     (150)
 
-// 实测：直道 W=171/160，路口 W=0/180。路口时近处行没有有效的左右点对
-// （宽度算成 0），远处行却接近满画面宽，因此这种情况同样判为路口。
-#define APP_CROSS_MIN_FAR_W     (120)
+// 实测（12-14）：直道 远行宽 ≈160，路口 远行宽 ≈180（近处无成对边界）。
+// 所以门槛取 170：只有远行左右两条边都在、且接近满画面宽才算路口。
+// 原来写 120 太松——远行只看到一条边时，r-(-1) 的算术会算出 ≥120 的假宽度。
+#define APP_CROSS_MIN_FAR_W     (170)
 
 // Steering error is a weighted blend of centreline points above the bottom
 // row. Using the bottom row alone reacts only once the corner is already under
@@ -86,7 +96,7 @@ static char tft_debug_text[40];
 
 /* 图传：KEY_1 短按发送一帧原始灰度到 PC（KEY_3 已损坏，改用 K1）。
  * WiFi 连不上只提示、不阻塞启动 —— 实车跑赛道并不依赖它。 */
-#define APP_WIFI_RETRY          (2U)
+#define APP_WIFI_RETRY          (5U)
 
 /* 连续点云图传：K1 短按开/关，K1 长按仍发单帧灰度。
  * 每 APP_MAP_TX_EVERY 帧发一个紧凑包（约 110 字节，20 Hz 时 ~2 KB/s），
@@ -108,6 +118,7 @@ static uint16 map_tx_packets;
 static uint8 map_stall_frames;
 static uint8 camera_threshold;
 static volatile uint32 camera_frame_count;
+static uint16 fps_last;             // 上一整秒的帧数（显示用，见 one_second_flag）
 static volatile uint8 one_second_flag;
 static int16 center_offset;
 static int16 center_offset_mm;      // 米制横向偏差，正=中线在画面中心右侧
@@ -122,7 +133,7 @@ static uint8 crossing;
 static int16 status_left;
 static int16 status_right;
 static int16 status_center;
-static int16 status_offset;
+static int16 status_error;
 static int16 status_angle;
 static uint8 status_run;
 
@@ -132,6 +143,12 @@ static void debug_tft_show(uint8 line, const char *text)
 {
     char buffer[TFT_DEBUG_LINE_CHARS + 1U];
     uint8 index;
+
+    // 越界的行在 tft180 驱动里会触发 zf_assert 把板子停住，直接丢掉不画。
+    if(line >= TFT_DEBUG_LINES)
+    {
+        return;
+    }
 
     for(index = 0U; TFT_DEBUG_LINE_CHARS > index; index++)
     {
@@ -250,28 +267,28 @@ static void app_draw_vision (void)
     uint8 which;
     int16 index;
 
-    if(0U == image_div)
-    {
-        if(show_gray != 0U)
-        {
-            // threshold 0 switches the driver to gray output.
-            tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_gray,
-                                   VISION_W, VISION_H,
-                                   APP_PREVIEW_W, APP_PREVIEW_H, 0U);
-        }
-        else
-        {
-            // threshold 1 maps the 0/1 binary frame to black/white.
-            tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_bin,
-                                   VISION_W, VISION_H,
-                                   APP_PREVIEW_W, APP_PREVIEW_H, 1U);
-        }
-    }
-
+    // 图 + 叠加点一起抽帧：只画点不重画图会在旧图上叠出残影，而且逐帧画点
+    // 是 SPI 开销的大头，会把主循环拖慢。
     image_div++;
-    if(image_div >= APP_TFT_IMAGE_DIV)
+    if(image_div < APP_TFT_IMAGE_DIV)
     {
-        image_div = 0U;
+        return;
+    }
+    image_div = 0U;
+
+    if(show_gray != 0U)
+    {
+        // threshold 0 switches the driver to gray output.
+        tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_gray,
+                               VISION_W, VISION_H,
+                               APP_PREVIEW_W, APP_PREVIEW_H, 0U);
+    }
+    else
+    {
+        // threshold 1 maps the 0/1 binary frame to black/white.
+        tft180_show_gray_image(APP_PREVIEW_X, APP_PREVIEW_Y, vision_bin,
+                               VISION_W, VISION_H,
+                               APP_PREVIEW_W, APP_PREVIEW_H, 1U);
     }
 
     lists[0] = vision_edge_left;
@@ -418,6 +435,9 @@ static void app_wifi_init(void)
         uart_write_string(UART_0, "WIFI FAIL STEP=");
         uart_write_byte(UART_0, (uint8)('0' + wifi_init_step));
         uart_write_string(UART_0, "\r\n");
+        // 1 = 模块没响应（SPI/供电），2 = 读 MAC 后中断，3 = 连热点失败（SSID/密码/频段）
+        sprintf(tft_debug_text, "WIFI fail step %d", (int)wifi_init_step);
+        debug_tft_show(12, tft_debug_text);
         system_delay_ms(50);
     }
 
@@ -425,6 +445,7 @@ static void app_wifi_init(void)
     // 之后长按 KEY_4 可以手动重连。
     if(wifi_joined != 0U)
     {
+        debug_tft_show(12, "WIFI OK");
         (void)app_wifi_try_connect();
     }
 }
@@ -434,21 +455,20 @@ static void app_camera_init(void)
     while(mt9v03x_init())
     {
         uart_write_string(UART_0, "CAM FAIL\r\n");
-        debug_tft_show(7, "CAM : init fail");
-        debug_tft_show(8, "CAM : retry ...");
+        debug_tft_show(11, "CAM: retry ...");
         system_delay_ms(100);
     }
     uart_write_string(UART_0, "CAM OK\r\n");
-    debug_tft_show(7, "CAM : init OK");
+    debug_tft_show(11, "CAM: init OK");
     if(mt9v03x_set_exposure_time(100U))
     {
         uart_write_string(UART_0, "CAM EXP SET FAIL\r\n");
-        debug_tft_show(8, "CAM exp set fail");
+        debug_tft_show(11, "CAM: exp set fail");
     }
     else
     {
         uart_write_string(UART_0, "CAM EXP=100\r\n");
-        debug_tft_show(8, "CAM exp: 100");
+        debug_tft_show(11, "CAM: exp 100");
     }
 
     seekfree_assistant_camera_config(&camera_information,
@@ -551,6 +571,14 @@ static uint8 app_at_crossing (void)
         return 0U;
     }
 
+    // 种子行左右种子点之间至少是一条“有宽度”的赛道，才继续判路口。
+    // 底行只剩边缘上一小块白斑（车斜摆/车头出赛道）时不判。
+    if((int32)(vision_edge_right_start.x - vision_edge_left_start.x) <
+       (int32)APP_CROSS_MIN_SEED_W)
+    {
+        return 0U;
+    }
+
     if((vision_edge_left_start.x <= APP_CROSS_EDGE_MARGIN) &&
        (vision_edge_right_start.x <  middle))
     {
@@ -568,8 +596,12 @@ static uint8 app_at_crossing (void)
        (VISION_OK == vision_row_extent((uint8_t)(VISION_H - 1 - APP_ERROR_ROW_FAR),
                                        &far_l, &far_r)))
     {
-        int32 near_w = (int32)near_r - (int32)near_l;
-        int32 far_w  = (int32)far_r - (int32)far_l;
+        // 缺边时占位值是 -1，直接 r - l 会把 -1 算进去（远行只剩右边时会算出
+        // 一个 ≈x+1 的假宽度），所以必须先确认这一行左右两条边都在。
+        int32 near_w = ((near_l >= 0) && (near_r > near_l))
+                       ? ((int32)near_r - (int32)near_l) : -1;
+        int32 far_w  = ((far_l >= 0) && (far_r > far_l))
+                       ? ((int32)far_r - (int32)far_l) : -1;
 
         if((near_w > 0) && (far_w > 0) &&
            ((far_w * 100) > (near_w * APP_CROSS_WIDEN_PCT)))
@@ -577,8 +609,8 @@ static uint8 app_at_crossing (void)
             return 1U;
         }
 
-        // 近处行没有成对边界、远处行却接近满宽：典型的路口画面。
-        if((near_w <= 0) && (far_w >= APP_CROSS_MIN_FAR_W))
+        // 近处行没有成对边界、远处行左右两条边都在且接近满宽：典型的路口画面。
+        if((near_w < 0) && (far_w >= APP_CROSS_MIN_FAR_W))
         {
             return 1U;
         }
@@ -602,6 +634,13 @@ void app_pit_1ms(void)
 void app_init(void)
 {
     tft180_init();
+    // tft180_init() 结尾会调 tft180_debug_init()，把 TFT 注册成 zf_common_debug
+    // 的“调试屏幕”。此后任何驱动里的 zf_log / zf_assert（比如 imu660ra_init
+    // 自检失败时的 zf_log(0, "imu660ra self check error.")）都会先 tft180_clear()
+    // 再按 8 px 行距把日志打到屏上：我们前面画的状态文字被清掉、后面的状态行
+    // 又以 12 px 行距盖上去，屏幕上就出现半截日志+半截状态的重叠字。
+    // 这里重新调一次 debug_init()，把调试输出改回只用串口。
+    debug_init();
     tft180_set_font(TFT180_6X8_FONT);
     tft180_set_color(RGB565_GREEN, RGB565_BLACK);
     tft180_clear();
@@ -619,8 +658,8 @@ void app_init(void)
     app_camera_init();
     control_init();
     // IMU 失败不阻塞：航向会自动退回视觉曲率。
-    debug_tft_show(9, (0U != odometry_imu_init()) ? "IMU: OK (gyro)"
-                                                  : "IMU: fail (vision)");
+    debug_tft_show(10, (0U != odometry_imu_init()) ? "IMU: OK (gyro)"
+                                                   : "IMU: fail (vision)");
 
     // The PIT scans keys and updates the motor ramp every millisecond.
     pit_ms_init(CCU60_CH0, 1);
@@ -715,10 +754,12 @@ void app_task(void)
         vision_find_center(VISION_W, VISION_H, APP_CENTER_ROWS);
 
         // 航向优先用视觉曲率：曲率是直接观测，转弯时不再依赖舵机指令。
+        // 必须先算完曲率再传，不能写成 f(kappa, g(&kappa))：实参求值顺序未定义。
         {
             float kappa = 0.0f;
+            uint8 kappa_valid = app_path_curvature(&kappa);
 
-            odometry_set_path_curvature(kappa, app_path_curvature(&kappa));
+            odometry_set_path_curvature(kappa, kappa_valid);
         }
 
         // Update the steering first: drawing the preview blocks on SPI, and
@@ -788,23 +829,30 @@ void app_task(void)
         status_left      = vision_edge_left_count;
         status_right     = vision_edge_right_count;
         status_center    = vision_center_count;
-        status_offset    = center_offset;
+        status_error     = control_get_error();
         status_angle     = control_get_angle();
         status_run       = control_is_enabled();
+        odometry_get_pose(&pose);
 
-        sprintf(tft_debug_text, "THR :%d FPS:%d",
-                (int)camera_threshold, (int)camera_frame_count);
+        // 每槽固定宽度（%3d/%4d/%+4d），数值位数变化时后面的字段不动：
+        //   0 THR/FPS      1 边线/中线点数    2 偏差(mm)/目标角/舵机实角
+        //   3 模式/WiFi    4 速度
+        // 预览关闭时再画 5~9 行（近/远行宽、IPM 读数、位置、航向、累计计数）；
+        // 预览打开时 5~9 行的位置是图像，改用 10~12 行写 IPM / 位置 / 航向。
+        sprintf(tft_debug_text, "THR:%3d FPS:%3d",
+                (int)camera_threshold, (int)fps_last);
         debug_tft_show(0, tft_debug_text);
-        sprintf(tft_debug_text, "L:%2d R:%2d C:%2d",
+        sprintf(tft_debug_text, "L:%3d R:%3d C:%3d",
                 (int)status_left, (int)status_right, (int)status_center);
         debug_tft_show(1, tft_debug_text);
-        sprintf(tft_debug_text, "OFFS:%d A:%d C:%d",
-                (int)status_offset,
+        // E 是 PID 真正吃的米制偏差（右偏为正），A 目标角，C 舵机当前角。
+        sprintf(tft_debug_text, "E:%+4dmm A:%3d C:%3d",
+                (int)status_error,
                 (int)status_angle,
                 (int)servo_get_current_angle());
         debug_tft_show(2, tft_debug_text);
         // 状态行必须"一眼能看到"，所以 WiFi / TCP / 点云全并进这一行：
-        // 单独 debug_tft_show 到 0~6 行会被状态刷新立刻覆盖，一闪就没。
+        // 单独 debug_tft_show 到别的行会被状态刷新立刻覆盖，一闪就没。
         //   W1 = 已加入热点，T1 = TCP 已连，X1 = 正在发点云
         sprintf(tft_debug_text, "MODE:%s W%d T%d X%d",
                 (crossing != 0U) ? "CRS" : ((status_run != 0U) ? "RUN" : "STP"),
@@ -812,15 +860,14 @@ void app_task(void)
                 (int)wifi_ready,
                 (int)map_tx_on);
         debug_tft_show(3, tft_debug_text);
-        sprintf(tft_debug_text, "SPD:%d/%d",
+        // SPD 就是编码器 10 ms 计数（已按反馈方向取正），原 ENC 行与它是
+        // 同一组数的相反数，省掉一行给行距让位。
+        sprintf(tft_debug_text, "SPD:%4d/%4d",
                 (int)speed_control_get_left_measurement(),
                 (int)speed_control_get_right_measurement());
         debug_tft_show(4, tft_debug_text);
-        sprintf(tft_debug_text, "ENC:%d/%d",
-                (int)speed_control_get_left_raw(),
-                (int)speed_control_get_right_raw());
-        debug_tft_show(5, tft_debug_text);
 
+#if (APP_PREVIEW_ENABLE == 0)
         // Near/far track width, used to build the crossing threshold.
         {
             int16 near_l;
@@ -841,49 +888,60 @@ void app_task(void)
                 far_w = (int32)far_r - (int32)far_l;
             }
 
-            sprintf(tft_debug_text, "W:%d/%d", (int)near_w, (int)far_w);
-            debug_tft_show(6, tft_debug_text);
+            sprintf(tft_debug_text, "W:%4d/%4d", (int)near_w, (int)far_w);
+            debug_tft_show(5, tft_debug_text);
         }
-
-        // 里程计：预览图只占 y=70~109，屏幕下面还空着，用 12~15 行。
-        // 一律整数打印（cm / 度 / counts），避免在板子上走浮点 printf。
-        // 推车标定时看 L/R 的累计 counts，跑车时看 x/y/theta。
-        odometry_get_pose(&pose);
-        sprintf(tft_debug_text, "X:%+d Y:%+d cm",
-                (int)(pose.x * 100.0f), (int)(pose.y * 100.0f));
-        debug_tft_show(12, tft_debug_text);
-        // T 归一化到 ±180，绕圈后看不出转了几圈；Tt 是累计角度，不折叠。
-        sprintf(tft_debug_text, "T:%+d Tt:%+d",
-                (int)(pose.theta * 57.295779f),
-                (int)(pose.theta_unwrapped * 57.295779f));
-        debug_tft_show(13, tft_debug_text);
-        sprintf(tft_debug_text, "L:%d", (int)pose.left_total);
-        debug_tft_show(14, tft_debug_text);
-        sprintf(tft_debug_text, "R:%d", (int)pose.right_total);
-        debug_tft_show(15, tft_debug_text);
 
         // 逆透视读数：近处行中线落在地面的 (前进距离, 横向偏移)，单位 mm。
         // L 与 PID 用的米制偏差同号：正 = 中线在车中心右侧。
-        sprintf(tft_debug_text, "F:%dmm L:%+dmm",
+        sprintf(tft_debug_text, "F:%4dmm L:%+4dmm",
                 (int)near_forward_mm, (int)near_lateral_mm);
+        debug_tft_show(6, tft_debug_text);
+
+        // 里程计：一律整数打印（cm / 度 / counts），避免在板子上走浮点 printf。
+        // 推车标定时看 CNT 的累计 counts，跑车时看 x/y/theta。
+        sprintf(tft_debug_text, "X:%+5d Y:%+5d cm",
+                (int)(pose.x * 100.0f), (int)(pose.y * 100.0f));
+        debug_tft_show(7, tft_debug_text);
+        // T 归一化到 ±180，绕圈后看不出转了几圈；Tt 是累计角度，不折叠。
+        sprintf(tft_debug_text, "T:%+4d Tt:%+5d",
+                (int)(pose.theta * 57.295779f),
+                (int)(pose.theta_unwrapped * 57.295779f));
+        debug_tft_show(8, tft_debug_text);
+        sprintf(tft_debug_text, "CNT:%d/%d",
+                (int)pose.left_total, (int)pose.right_total);
+        debug_tft_show(9, tft_debug_text);
+#else
+        sprintf(tft_debug_text, "F:%4dmm L:%+4dmm",
+                (int)near_forward_mm, (int)near_lateral_mm);
+        debug_tft_show(10, tft_debug_text);
+        sprintf(tft_debug_text, "X:%+5d Y:%+5d cm",
+                (int)(pose.x * 100.0f), (int)(pose.y * 100.0f));
         debug_tft_show(11, tft_debug_text);
+        sprintf(tft_debug_text, "T:%+4d Tt:%+5d",
+                (int)(pose.theta * 57.295779f),
+                (int)(pose.theta_unwrapped * 57.295779f));
+        debug_tft_show(12, tft_debug_text);
+#endif
     }
 
     if(one_second_flag)
     {
         one_second_flag = 0U;
+        fps_last = (uint16)camera_frame_count;
         camera_frame_count = 0U;
     }
 
     // 板上只有 KEY_4 能用：
     //   短按 = 启停闭环
-    //   长按 = TCP 没连上就重连；已连上就开/关连续点云
+    //   长按 = 没连上就重新加入热点并连 TCP；已连上就开/关连续点云
     event = key_module_get_event(KEY_4);
     if(event == KEY_EVT_LONG)
     {
         if(wifi_ready == 0U)
         {
-            (void)app_wifi_try_connect();
+            // 之前只重连 TCP，没加入热点时按了也没用；现在整套重来。
+            app_wifi_init();
         }
         else
         {

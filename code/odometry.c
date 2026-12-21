@@ -1,5 +1,6 @@
 #include "odometry.h"
 #include "servo.h"
+#include "zf_common_headfile.h"
 #include "zf_device_imu660ra.h"
 
 #include <math.h>
@@ -105,6 +106,7 @@ void odometry_reset(void)
     odometry_pose.x = 0.0f;
     odometry_pose.y = 0.0f;
     odometry_pose.theta = 0.0f;
+    odometry_pose.theta_unwrapped = 0.0f;
     odometry_pose.left_total = 0;
     odometry_pose.right_total = 0;
 }
@@ -189,12 +191,18 @@ void odometry_update(int16 left_delta, int16 right_delta)
 
 void odometry_get_pose(odometry_pose_t *pose)
 {
+    uint32 interrupt_state;
+
     if(pose == 0)
     {
         return;
     }
 
+    /* odometry_update() 在 10 ms 中断里改写同一个结构体，直接赋值可能被中断
+     * 插入而拷到"新 x + 旧 theta"的组合。拷贝期间关中断，保证是同一帧快照。 */
+    interrupt_state = interrupt_global_disable();
     *pose = odometry_pose;
+    interrupt_global_enable(interrupt_state);
 }
 
 #pragma section all restore

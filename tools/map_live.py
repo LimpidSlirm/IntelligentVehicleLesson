@@ -1,14 +1,24 @@
-"""实时接收板子发来的中线点，按位姿叠成占据栅格，落盘 map_live.png。
+"""实时接收板子发来的点云，保存每帧原始数据并画最小实时预览。
 
 板子端协议（小端，见 code/app.c 的 app_map_send）：
     [0..1] 0xA5 0x5A   [2..3] seq   [4..5] x cm   [6..7] y cm
-    [8..9] theta 0.01deg   [10] 左边线点数  [11] 右边线点数
+    [8..9] theta 0.01deg   [10..11] kappa 0.001/m   [12] 左边线点数
+    [13] 右边线点数   [14] 中线点数   [15] diag   [16..17] gyro 0.1deg/s
     之后每点 4 字节 (前进 mm, 左偏 mm)，先左后右。
+
+本脚本只做三件事：收包、保存原始数据、画最小实时预览。
+    raw/run_NNN.jsonl        每帧一行 JSON（位姿 + 左右边线点，原始 mm）
+    raw/run_NNN.meta.json    轮次信息与每圈帧范围
+    map_live_poses.csv       位姿诊断日志
+    map_live.png / ipm_view.png  实时预览
+拟合由 tools/fit_track.py 离线完成。
 """
 
 import argparse
+import json
 import math
 import os
+import re
 import socket
 import struct
 import time
@@ -29,7 +39,7 @@ def world_point(x_cm, y_cm, theta_rad, forward_mm, left_mm):
     return (x_cm / 100.0 + f * c - l * s, y_cm / 100.0 + f * s + l * c)
 
 
-def render(grid, cell, path, trail):
+def render(grid, cell, path, trails):
     if not grid:
         return
     # 去噪：不再删点（会把边线挖断），改成按命中次数分级显示。
@@ -65,14 +75,36 @@ def render(grid, cell, path, trail):
     draw.line((6, height * 2 - 8, 6 + int(round(1.0 / cell)) * 2, height * 2 - 8),
               fill=200, width=3)
     draw.text((6, height * 2 - 22), "1 m", fill=200)
-    last = None
-    for (tx, ty) in trail:
-        px = (tx / cell - x0) * 2
-        py = (ty / cell - y0) * 2
-        if last is not None:
-            draw.line((last[0], last[1], px, py), fill=90, width=1)
-        last = (px, py)
+    for trail in trails:
+        last = None
+        for (tx, ty) in trail:
+            px = (tx / cell - x0) * 2
+            py = (ty / cell - y0) * 2
+            if last is not None:
+                draw.line((last, (px, py)), fill=90, width=1)
+            last = (px, py)
     image.convert("RGB").save(path)
+
+
+def next_run_id(raw_dir, legacy_dir):
+    """??????????? + 1????????? run ?????"""
+    max_id = 0
+    for directory, pattern in ((raw_dir, r"^run_(\d+)\.(?:jsonl|meta\.json)$"),
+                               (legacy_dir, r"^run_(\d+)\.json$")):
+        if not os.path.isdir(directory):
+            continue
+        for name in os.listdir(directory):
+            match = re.match(pattern, name)
+            if match:
+                max_id = max(max_id, int(match.group(1)))
+    return max_id + 1
+
+
+def write_json_atomic(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False)
+    os.replace(tmp, path)
 
 
 def render_body_view(frames, out_path, span_half=0.9, span_forward=1.8,
@@ -131,64 +163,97 @@ def render_body_view(frames, out_path, span_half=0.9, span_forward=1.8,
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=9086)
-    parser.add_argument("--cell", type=float, default=0.05, help="栅格边长（米）")
+    parser.add_argument("--cell", type=float, default=0.05,
+                        help="???????????")
     parser.add_argument("--out", default="tools/frames/map_live.png")
     parser.add_argument("--save-every", type=float, default=2.0)
+    parser.add_argument("--lap-radius", type=float, default=0.8,
+                        help="?????????????")
+    parser.add_argument("--lap-min-dist", type=float, default=15.0,
+                        help="????????????????????????")
+    parser.add_argument("--raw-dir", default=None,
+                        help="????????? <out ????>/raw")
     args = parser.parse_args()
 
     cell = args.cell
-    grid = {}
-    trail = []
-    widths = []
-    # 位姿留档：PC 侧自己算诊断量，不再让车上的人读屏幕。
-    log_path = args.out.replace(".png", "_poses.csv")
-    log_file = open(log_path, "w", encoding="utf-8")
-    log_file.write("seq,x_m,y_m,theta_deg,unwrap_deg,track_mm,gyro_dps,imu\n")
-    travelled = 0.0
-    last_pose = None
-    theta_unwrapped = 0.0
-    theta_raw_prev = None
-    kappa_valid = 0
-    kappa_missing = 0
-    kappa_sum = 0.0
-    center_missing = 0
-    imu_ok = None
-    gyro_now = 0.0
-    body_frames = []
-    body_path = os.path.join(os.path.dirname(args.out) or ".", "ipm_view.png")
-    pose_x = 0.0
-    pose_y = 0.0
-    packets = 0
-    points = 0
-    last_save = time.time()
-    last_report = time.time()
-    packets_at_report = 0
-
-    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+    out_dir = os.path.dirname(args.out) or "."
+    raw_dir = args.raw_dir or os.path.join(out_dir, "raw")
+    legacy_dir = os.path.join(out_dir, "runs")
+    body_path = os.path.join(out_dir, "ipm_view.png")
+    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(raw_dir, exist_ok=True)
 
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("0.0.0.0", args.port))
     server.listen(1)
-    print(f"listening on :{args.port}, cell={cell} m, saving into {args.out}")
+    print(f"listening on :{args.port}, cell={cell} m, raw -> {raw_dir}")
+    print("????????? raw/run_NNN.jsonl???? python tools/fit_track.py")
 
-    buffer = b""
     while True:
         try:
             connection, address = server.accept()
         except OSError:
             continue
-        print(f"connected: {address[0]}")
+
+        run_id = next_run_id(raw_dir, legacy_dir)
+        raw_path = os.path.join(raw_dir, "run_%03d.jsonl" % run_id)
+        meta_path = os.path.join(raw_dir, "run_%03d.meta.json" % run_id)
+        raw_file = open(raw_path, "a", encoding="utf-8")
+
+        log_path = args.out.replace(".png", "_poses.csv")
+        log_new = (not os.path.exists(log_path)) or (os.path.getsize(log_path) == 0)
+        log_file = open(log_path, "a", encoding="utf-8")
+        if log_new:
+            log_file.write("run,seq,x_m,y_m,theta_deg,unwrap_deg,track_mm,gyro_dps,imu\n")
+
+        grid = {}
+        trail = []
+        widths = []
+        body_frames = []
+        frames = 0
+        packets = 0
+        points = 0
+        laps = []
+        lap_start_frame = 0
+        travelled = 0.0
+        lap_start_travelled = 0.0
+        last_pose = None
+        theta_unwrapped = 0.0
+        theta_raw_prev = None
+        kappa_valid = 0
+        kappa_missing = 0
+        kappa_sum = 0.0
+        center_missing = 0
+        imu_ok = None
+        gyro_now = 0.0
+        pose_x = 0.0
+        pose_y = 0.0
+        last_save = time.time()
+        last_report = time.time()
+        packets_at_report = 0
+
+        print(f"run {run_id} connected: {address[0]} -> {raw_path}")
+        buffer = b""
         connection.settimeout(1.0)
         try:
             while True:
+                closed = False
                 try:
                     chunk = connection.recv(4096)
                 except socket.timeout:
-                    chunk = b""
-                if chunk:
+                    chunk = None
+                except (ConnectionResetError, ConnectionAbortedError):
+                    closed = True
+                    chunk = None
+                if chunk == b"":
+                    closed = True
+                elif chunk:
                     buffer += chunk
-                # 丢到下一个魔数之前的垃圾字节
+                if closed:
+                    print(f"run {run_id} closed, waiting for next run")
+                    break
+
                 while True:
                     start = buffer.find(MAGIC)
                     if start < 0:
@@ -208,8 +273,6 @@ def main():
                     theta = theta_c / 100.0 * math.pi / 180.0
                     kappa_m = struct.unpack("<h", buffer[10:12])[0]
                     center_count = buffer[14]
-                    # diag bit0=IMU 可用、bit1=视觉曲率有效；gyro 是车上实际
-                    # 积分用的角速度（deg/s，左转为正）。判航向问题时只看这两项。
                     imu_ok = (buffer[15] & 0x01) != 0
                     gyro_now = struct.unpack("<h", buffer[16:18])[0] / 10.0
                     if kappa_m != 32767:
@@ -219,6 +282,9 @@ def main():
                         kappa_missing += 1
                     if center_count == 0:
                         center_missing += 1
+
+                    left_raw = []
+                    right_raw = []
                     left_ls = []
                     right_ls = []
                     body_left = []
@@ -227,36 +293,26 @@ def main():
                         forward_mm, left_mm = POINT_STRUCT.unpack(
                             buffer[HEADER + index * 4:HEADER + index * 4 + 4])
                         if index < n_left:
+                            left_raw.append([forward_mm, left_mm])
                             left_ls.append(left_mm)
                         else:
+                            right_raw.append([forward_mm, left_mm])
                             right_ls.append(left_mm)
-                        # 车体系点照原样留一份给逆透视图（不做 ±1.2 m 裁剪，
-                        # 那张图就是用来看看远处行到底歪成什么样的）。
+                        # ?????????????
                         if 0 <= forward_mm <= 1800 and abs(left_mm) <= 900:
                             pt = (forward_mm / 1000.0, left_mm / 1000.0)
                             if index < n_left:
                                 body_left.append(pt)
                             else:
                                 body_right.append(pt)
-                        # 远处行的 IPM 横向误差被放大到几十厘米，直接丢：
-                        # 地图只需要车周围 ~1.2 m，再远就是噪声。
+                        # ???????????
                         if forward_mm > 1200 or abs(left_mm) > 1200:
                             continue
                         wx, wy = world_point(x_cm, y_cm, theta, forward_mm, left_mm)
                         key = (int(round(wx / cell)), int(round(wy / cell)))
-                        grid[key] = min(grid.get(key, 0) + 1, 9)
+                        grid[key] = grid.get(key, 0) + 1
                         points += 1
-                    # 车体系里左右边线的横向差 = 赛道宽度（不依赖航向）
-                    if left_ls and right_ls:
-                        widths.append(sum(left_ls) / len(left_ls)
-                                       - sum(right_ls) / len(right_ls))
-                        widths = widths[-500:]
-                    packets += 1
-                    # 逆透视图只留最近 8 帧：够看出稳定性和形状，又不会糊成一片。
-                    body_frames.append((body_left, body_right))
-                    if len(body_frames) > 8:
-                        body_frames = body_frames[-8:]
-                    # ---- 位姿诊断：路程、累计转角、每米转角（不依赖人工读数）----
+
                     pose_x = x_cm / 100.0
                     pose_y = y_cm / 100.0
                     theta_deg = theta_c / 100.0
@@ -272,20 +328,64 @@ def main():
                         theta_unwrapped += delta
                     theta_raw_prev = theta_deg
                     last_pose = (pose_x, pose_y)
-                    log_file.write(f"{seq},{pose_x:.3f},{pose_y:.3f},"
+
+                    # ---- ???????????????????----
+                    record = {
+                        "seq": seq,
+                        "x": round(pose_x, 4),
+                        "y": round(pose_y, 4),
+                        "theta": round(theta_deg, 3),
+                        "kappa": (round(kappa_m / 1000.0, 4)
+                                  if kappa_m != 32767 else None),
+                        "gyro": round(gyro_now, 2),
+                        "imu": 1 if imu_ok else 0,
+                        "left": left_raw,
+                        "right": right_raw,
+                    }
+                    raw_file.write(json.dumps(record, separators=(",", ":")) + "\n")
+                    frame_index = frames
+                    frames += 1
+
+                    if left_ls and right_ls:
+                        widths.append(sum(left_ls) / len(left_ls)
+                                       - sum(right_ls) / len(right_ls))
+                        widths = widths[-500:]
+                    packets += 1
+                    body_frames.append((body_left, body_right))
+                    if len(body_frames) > 8:
+                        body_frames = body_frames[-8:]
+                    log_file.write(f"{run_id},{seq},{pose_x:.3f},{pose_y:.3f},"
                                    f"{theta_deg:.2f},{theta_unwrapped:.2f},"
                                    f"{(widths[-1] if widths else 0)},"
                                    f"{gyro_now:.1f},{1 if imu_ok else 0}\n")
-                    # 进程随时可能被 Ctrl-C / 被杀，不 flush 的话整轮数据全丢。
-                    log_file.flush()
-                    trail.append((x_cm / 100.0, y_cm / 100.0))
+                    trail.append((pose_x, pose_y))
                     if len(trail) > 6000:
-                        trail = trail[-6000:]
+                        del trail[:-6000]
+
+                    # ---- ?????????????????----
+                    if ((travelled - lap_start_travelled) >= args.lap_min_dist
+                            and math.hypot(pose_x, pose_y) <= args.lap_radius):
+                        lap_no = len(laps) + 1
+                        laps.append({
+                            "lap": lap_no,
+                            "start_frame": lap_start_frame,
+                            "end_frame": frame_index,
+                            "length_m": round(travelled - lap_start_travelled, 3),
+                        })
+                        print(f"run {run_id} lap {lap_no} done at "
+                              f"{travelled:.1f} m (frames "
+                              f"{lap_start_frame}..{frame_index})")
+                        lap_start_frame = frame_index + 1
+                        lap_start_travelled = travelled
+
                     buffer = buffer[total:]
+
                 now = time.time()
                 if now - last_save >= args.save_every:
                     last_save = now
-                    render(grid, cell, args.out, trail)
+                    raw_file.flush()
+                    log_file.flush()
+                    render(grid, cell, args.out, [trail])
                     if body_frames:
                         render_body_view(body_frames, body_path)
                 if (now - last_report >= 2.0) and (packets != packets_at_report):
@@ -311,7 +411,28 @@ def main():
                     last_report = now
         except (ConnectionResetError, ConnectionAbortedError):
             print("link reset, waiting for reconnect")
-            buffer = b""
+        finally:
+            try:
+                raw_file.flush()
+                raw_file.close()
+                log_file.flush()
+                log_file.close()
+            except Exception:
+                pass
+            meta = {
+                "run": run_id,
+                "source_file": os.path.basename(raw_path),
+                "frames": frames,
+                "packets": packets,
+                "points": points,
+                "laps": laps,
+                "open_lap": ({"start_frame": lap_start_frame,
+                              "end_frame": frames - 1,
+                              "length_m": round(travelled - lap_start_travelled, 3)}
+                             if frames > lap_start_frame else None),
+            }
+            write_json_atomic(meta_path, meta)
+            print(f"run {run_id} meta -> {meta_path}")
 
 
 if __name__ == "__main__":

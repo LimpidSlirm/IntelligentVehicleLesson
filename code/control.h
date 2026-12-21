@@ -9,12 +9,13 @@
 
 /* 转向 PID 增益，按 PID_GAIN_SCALE(1000) 缩放，需要在车上整定。
  * 误差单位是**毫米**（app.c 每行各自用 ipm.c 反投影到地面再加权），
- * 不再是像素。折算依据：画面中心行（0.30 m 处）1 像素 ≈ 3.56 mm，
- * 原来的像素制 Kp=3000 ≈ 3°/px，等价于 3000/3.56 ≈ 843 °/m。
- * 所以 Kp=850 表示偏差 10 mm 给 8.5°，约 62 mm 打满行程。 */
-#define CONTROL_STEER_KP        (850)
-#define CONTROL_STEER_KI        (6)
-#define CONTROL_STEER_KD        (85)
+ * 不再是像素。折算依据不能取画面中心行（0.30 m 处 3.56 mm/px）：PID 实际
+ * 用的三行是底行/上 20/上 40 行，对应前方 0.10/0.145/0.21 m，那里 1 像素
+ * 只有 2.1/2.4/2.9 mm，所以旧的像素制 Kp=3000（3°/px）折过来约是
+ * 3000/2.4 ≈ 1250 °/m，取 1300：偏差 10 mm 给 13°，约 38 mm 打满行程。 */
+#define CONTROL_STEER_KP        (1300)
+#define CONTROL_STEER_KI        (10)
+#define CONTROL_STEER_KD        (130)
 
 /* 正号表示：中线偏右（OFFS>0）时舵机角度增大。实测本车相反，故取 -1。 */
 #define CONTROL_STEER_SIGN      (-1)
