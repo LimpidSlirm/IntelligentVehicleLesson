@@ -21,6 +21,8 @@ import os
 import re
 import socket
 import struct
+import subprocess
+import sys
 import time
 
 from PIL import Image, ImageDraw
@@ -105,6 +107,35 @@ def write_json_atomic(path, data):
     with open(tmp, "w", encoding="utf-8") as handle:
         json.dump(data, handle, ensure_ascii=False)
     os.replace(tmp, path)
+
+
+def build_meta(run_id, raw_path, frames, packets, points, laps,
+               lap_start_frame, travelled, lap_start_travelled):
+    return {
+        "run": run_id,
+        "source_file": os.path.basename(raw_path),
+        "frames": frames,
+        "packets": packets,
+        "points": points,
+        "laps": laps,
+        "open_lap": ({"start_frame": lap_start_frame,
+                      "end_frame": frames - 1,
+                      "length_m": round(travelled - lap_start_travelled, 3)}
+                     if frames > lap_start_frame else None),
+    }
+
+
+def run_fit(data_dir, run_id, lap_no):
+    """跑一次 fit_track，输出到 <data_dir>/fit/runNNN_lapM/track_fit.png。"""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "fit_track.py")
+    cmd = [sys.executable, script, "--dir", data_dir,
+           "--run", str(run_id), "--lap", str(lap_no)]
+    print("fit:", " ".join(cmd))
+    try:
+        subprocess.run(cmd, check=False)
+    except Exception as exc:                    # 拟合失败不影响继续收数据
+        print("fit failed:", exc)
 
 
 def render_body_view(frames, out_path, span_half=0.9, span_forward=1.8,
@@ -215,6 +246,7 @@ def main():
         packets = 0
         points = 0
         laps = []
+        lap_lines = []          # 当前圈的原始 JSON 行，用于每圈单独落盘
         lap_start_frame = 0
         travelled = 0.0
         lap_start_travelled = 0.0
@@ -232,6 +264,46 @@ def main():
         last_save = time.time()
         last_report = time.time()
         packets_at_report = 0
+
+        cmd_reset_path = os.path.join(out_dir, "cmd_reset")
+        cmd_lap_path = os.path.join(out_dir, "cmd_lap")
+
+        def complete_lap():
+            """记一圈：存该圈原始帧、立刻刷 meta、自动拟合。"""
+            nonlocal lap_start_frame, lap_start_travelled, lap_lines
+
+            if not lap_lines:
+                print(f"run {run_id} manual lap end ignored: no frames")
+                return
+
+            lap_no = len(laps) + 1
+            end_frame = frames - 1
+            laps.append({
+                "lap": lap_no,
+                "start_frame": lap_start_frame,
+                "end_frame": end_frame,
+                "length_m": round(travelled - lap_start_travelled, 3),
+            })
+            print(f"run {run_id} lap {lap_no} done at "
+                  f"{travelled:.1f} m (frames "
+                  f"{lap_start_frame}..{end_frame})")
+
+            lap_path = os.path.join(
+                raw_dir, "run_%03d_lap%d.jsonl" % (run_id, lap_no))
+            with open(lap_path, "w", encoding="utf-8") as lap_file:
+                lap_file.writelines(lap_lines)
+            lap_lines = []
+            lap_start_frame = end_frame + 1
+            lap_start_travelled = travelled
+            # 不用等断开：立刻刷新 meta，fit_track 要靠它切圈
+            raw_file.flush()
+            write_json_atomic(meta_path, build_meta(
+                run_id, raw_path, frames, packets, points, laps,
+                lap_start_frame, travelled, lap_start_travelled))
+            print(f"run {run_id} lap {lap_no} saved -> {lap_path}")
+
+            # 每圈更新一次拟合图：fit/runNNN_lapM/track_fit.png
+            run_fit(os.path.dirname(os.path.abspath(raw_dir)), run_id, lap_no)
 
         print(f"run {run_id} connected: {address[0]} -> {raw_path}")
         buffer = b""
@@ -342,7 +414,9 @@ def main():
                         "left": left_raw,
                         "right": right_raw,
                     }
-                    raw_file.write(json.dumps(record, separators=(",", ":")) + "\n")
+                    raw_line = json.dumps(record, separators=(",", ":")) + "\n"
+                    raw_file.write(raw_line)
+                    lap_lines.append(raw_line)
                     frame_index = frames
                     frames += 1
 
@@ -362,23 +436,33 @@ def main():
                     if len(trail) > 6000:
                         del trail[:-6000]
 
-                    # ---- ?????????????????----
+                    # ---- 一圈闭合：记圈 → 单独存一圈原始帧 → 刷 meta → 自动拟合 ----
                     if ((travelled - lap_start_travelled) >= args.lap_min_dist
                             and math.hypot(pose_x, pose_y) <= args.lap_radius):
-                        lap_no = len(laps) + 1
-                        laps.append({
-                            "lap": lap_no,
-                            "start_frame": lap_start_frame,
-                            "end_frame": frame_index,
-                            "length_m": round(travelled - lap_start_travelled, 3),
-                        })
-                        print(f"run {run_id} lap {lap_no} done at "
-                              f"{travelled:.1f} m (frames "
-                              f"{lap_start_frame}..{frame_index})")
-                        lap_start_frame = frame_index + 1
-                        lap_start_travelled = travelled
+                        complete_lap()
 
                     buffer = buffer[total:]
+
+                # 可视化窗口的按钮：通过控制文件通知（Reset 清地图 / 一圈结束 手动记圈）
+                if os.path.exists(cmd_reset_path):
+                    try:
+                        os.remove(cmd_reset_path)
+                    except OSError:
+                        pass
+                    grid.clear()
+                    trail.clear()
+                    widths.clear()
+                    body_frames.clear()
+                    Image.new("RGB", (240, 240), (0, 0, 0)).save(args.out)
+                    Image.new("RGB", (240, 240), (0, 0, 0)).save(body_path)
+                    print(f"run {run_id} map cleared (viewer reset)")
+                if os.path.exists(cmd_lap_path):
+                    try:
+                        os.remove(cmd_lap_path)
+                    except OSError:
+                        pass
+                    print(f"run {run_id} manual lap end (viewer)")
+                    complete_lap()
 
                 now = time.time()
                 if now - last_save >= args.save_every:
@@ -419,18 +503,8 @@ def main():
                 log_file.close()
             except Exception:
                 pass
-            meta = {
-                "run": run_id,
-                "source_file": os.path.basename(raw_path),
-                "frames": frames,
-                "packets": packets,
-                "points": points,
-                "laps": laps,
-                "open_lap": ({"start_frame": lap_start_frame,
-                              "end_frame": frames - 1,
-                              "length_m": round(travelled - lap_start_travelled, 3)}
-                             if frames > lap_start_frame else None),
-            }
+            meta = build_meta(run_id, raw_path, frames, packets, points, laps,
+                              lap_start_frame, travelled, lap_start_travelled)
             write_json_atomic(meta_path, meta)
             print(f"run {run_id} meta -> {meta_path}")
 

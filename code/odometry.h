@@ -77,6 +77,9 @@ void odometry_set_path_curvature(float kappa, uint8 valid);
  * 返回 1 = 可用，此后航向由陀螺仪积分；返回 0 = 退回视觉曲率。 */
 uint8 odometry_imu_init(void);
 
+/* 运行中补一次开机失败的自检（调用时车必须静止，阻塞约 0.2~0.5 s）。 */
+uint8 odometry_imu_retry(void);
+
 /* 是否已经用上陀螺仪（TFT / 回传里显示用）。 */
 uint8 odometry_imu_ready(void);
 

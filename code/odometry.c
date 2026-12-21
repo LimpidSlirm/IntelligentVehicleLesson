@@ -12,6 +12,10 @@
 #define ODOMETRY_IMU_DT             (0.01f)     /* 10 ms 积分一次 */
 #define ODOMETRY_IMU_SIGN           (1)         /* 车左转时 gyro_z 应为正，反了改 -1 */
 #define ODOMETRY_IMU_ZERO_SAMPLES   (200)
+#define ODOMETRY_IMU_TRIES          (3)         /* 开机自检重试次数 */
+/* 外接 IMU 的杜邦线接触不良时，SPI 读回来是全 0 或全 FF（-1）。静态的陀螺仪
+ * 三轴不可能一 bit 不差地卡住，连续 100 拍（1 s）这样就判掉线，退回视觉曲率。 */
+#define ODOMETRY_IMU_DEAD_TICKS     (100U)
 
 /* 1 个舵机角度单位 ≈ 0.28° 前轮转角。
  * 来源：舵机 140（偏离中位 50）实测最小转弯半径 0.58 m，
@@ -37,11 +41,38 @@ static odometry_pose_t odometry_pose;
 static float path_kappa;
 static uint8 path_kappa_valid;
 static uint8 imu_ready;
+static uint16 imu_dead_ticks;
 static float imu_bias_dps;
 static float imu_rate_dps;          // 最近一次扣完零偏的角速度，回传用
 
-/* 初始化 IMU 并标定零偏（车必须静止）。失败返回 0，里程计自动退回视觉曲率。 */
-uint8 odometry_imu_init(void)
+/* 读一次陀螺；读回来全是 0 或全是 -1（0xFFFF）说明 SPI 上没人应答。 */
+static uint8 odometry_gyro_sample(float *rate_dps)
+{
+    imu660ra_get_gyro();
+
+    if(((0 == imu660ra_gyro_x) && (0 == imu660ra_gyro_y) && (0 == imu660ra_gyro_z))
+       || ((-1 == imu660ra_gyro_x) && (-1 == imu660ra_gyro_y) && (-1 == imu660ra_gyro_z)))
+    {
+        if(imu_dead_ticks < ODOMETRY_IMU_DEAD_TICKS)
+        {
+            imu_dead_ticks++;
+        }
+        if(imu_dead_ticks >= ODOMETRY_IMU_DEAD_TICKS)
+        {
+            return 0U;
+        }
+    }
+    else
+    {
+        imu_dead_ticks = 0U;
+    }
+
+    *rate_dps = imu660ra_gyro_transition(imu660ra_gyro_z);
+    return 1U;
+}
+
+/* 一次尝试：初始化 IMU 并标定零偏（车必须静止）。 */
+static uint8 odometry_imu_probe(void)
 {
     int16 index;
     float sum = 0.0f;
@@ -52,6 +83,16 @@ uint8 odometry_imu_init(void)
         return 0U;
     }
 
+    /* 接线松的时候自检/配置有可能碰巧通过，但数据寄存器读回来全是 0 或 FF。
+     * 静止时的加速度至少有一个轴接近 ±1 g，用它确认芯片真的在回数据。 */
+    imu660ra_get_acc();
+    if(((0 == imu660ra_acc_x) && (0 == imu660ra_acc_y) && (0 == imu660ra_acc_z))
+       || ((-1 == imu660ra_acc_x) && (-1 == imu660ra_acc_y) && (-1 == imu660ra_acc_z)))
+    {
+        return 0U;
+    }
+    imu_dead_ticks = 0U;
+
     for(index = 0; (int16)ODOMETRY_IMU_ZERO_SAMPLES > index; index++)
     {
         imu660ra_get_gyro();
@@ -61,6 +102,34 @@ uint8 odometry_imu_init(void)
     imu_bias_dps = sum / (float)ODOMETRY_IMU_ZERO_SAMPLES;
     imu_ready = 1U;
     return 1U;
+}
+
+/* 初始化 IMU 并标定零偏（车必须静止）。失败返回 0，里程计自动退回视觉曲率。
+ * 自检（读芯片 ID）在上电瞬间偶尔读不到，一次失败就退回视觉曲率代价太大
+ * （曲率在弯里会少算十几度），所以连续试几次。 */
+uint8 odometry_imu_init(void)
+{
+    uint8 attempt;
+
+    for(attempt = 0U; attempt < ODOMETRY_IMU_TRIES; attempt++)
+    {
+        if(0U != odometry_imu_probe())
+        {
+            return 1U;
+        }
+        system_delay_ms(100);
+    }
+    return 0U;
+}
+
+/* 运行中补一次开机失败的 IMU（车必须静止）。成功后就切回陀螺仪航向。 */
+uint8 odometry_imu_retry(void)
+{
+    if(imu_ready != 0U)
+    {
+        return 1U;
+    }
+    return odometry_imu_probe();
 }
 
 uint8 odometry_imu_ready(void)
@@ -146,20 +215,27 @@ void odometry_update(int16 left_delta, int16 right_delta)
         float raw_dps;
 
         /* 陀螺仪优先级最高：直接测角速度，不依赖赛道是否可见。 */
-        imu660ra_get_gyro();
-        raw_dps = imu660ra_gyro_transition(imu660ra_gyro_z);
-
-        /* 零偏只在开机标定一次，跑一会儿温漂就会让直道也慢慢转。
-         * 两轮都不动且读数本来就贴近当前零偏时才更新：手推转圈时两轮
-         * 同样是 0，但那时读数是真的在转，绝不能拿来当零偏吸收掉。 */
-        if((0 == left_delta) && (0 == right_delta) &&
-           (fabsf(raw_dps - imu_bias_dps) < 3.0f))
+        if(0U != odometry_gyro_sample(&raw_dps))
         {
-            imu_bias_dps += (raw_dps - imu_bias_dps) * 0.02f;
-        }
+            /* 零偏只在开机标定一次，跑一会儿温漂就会让直道也慢慢转。
+             * 两轮都不动且读数本来就贴近当前零偏时才更新：手推转圈时两轮
+             * 同样是 0，但那时读数是真的在转，绝不能拿来当零偏吸收掉。 */
+            if((0 == left_delta) && (0 == right_delta) &&
+               (fabsf(raw_dps - imu_bias_dps) < 3.0f))
+            {
+                imu_bias_dps += (raw_dps - imu_bias_dps) * 0.02f;
+            }
 
-        imu_rate_dps = (raw_dps - imu_bias_dps) * (float)ODOMETRY_IMU_SIGN;
-        delta_theta = imu_rate_dps * ODOMETRY_IMU_DT * 0.017453293f;
+            imu_rate_dps = (raw_dps - imu_bias_dps) * (float)ODOMETRY_IMU_SIGN;
+            delta_theta = imu_rate_dps * ODOMETRY_IMU_DT * 0.017453293f;
+        }
+        else
+        {
+            /* 掉线：这一拍按不转算，之后的拍子退回视觉曲率，等车停了再重试。 */
+            imu_ready = 0U;
+            imu_rate_dps = 0.0f;
+            delta_theta = 0.0f;
+        }
     }
     else if(path_kappa_valid != 0U)
     {
